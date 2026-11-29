@@ -1,0 +1,2 @@
+(function(){const adjKinds = {"physical":"arena","forecheck":"arena","hits":"arena","blocks":"arena","takeaways":"arena","volume":"score","suppression":"score","pace":"score","faceoffs":"competition","offImpact":"competition","defImpact":"competition","lineScore":"competition","jobs":"competition"};
+window.lcAdjKinds = adjKinds;})();
