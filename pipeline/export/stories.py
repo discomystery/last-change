@@ -244,6 +244,12 @@ class Words:
         p = self.places.get(t, t)
         return self.the(t) if p.startswith("NY ") else p  # "NY Rangers" reads badly as a place
 
+    def place_verb(self, t: str, sing: str, plural: str) -> str:
+        """The place opening a sentence with its verb: "Vegas has", but "The Rangers have" for the New York clubs,
+        whose place is their name (the coverage check found "the Rangers has allowed", Nov 23)."""
+        p = self.place(t)
+        return f"{p[:1].upper()}{p[1:]} {plural if p.startswith('the ') else sing}"
+
     # `place` names the team ("against the Rangers"); `at` names where it plays ("in New York", "on Long Island").
     def at(self, t: str) -> str:
         return wording.at(self.places.get(t, t))
@@ -551,6 +557,24 @@ def hometown(pid: int, t: str, W) -> bool:
     return bool(city) and fold(city) in {fold(c) for c in (W.place(t), *METRO.get(t, ()))}
 
 
+def _missing_regulars(per: pl.DataFrame, team_games: list, skip: set, expected_in: set) -> dict:
+    """Top-six forwards and top-four D (by ice time this season) who sat out the club's latest game(s), grouped by
+    how many games they missed (players who missed the same stretch share one item, Sora 2026-10-12). Players told
+    as "Out" are skipped, and so is anyone NHL.com projects to dress tonight: "has missed their latest game" under a
+    lineup that has him back read as wrong (Panarin and Keller, Nov 23)."""
+    gone = {}
+    for pos, top in (("F", 6), ("D", 4)):
+        grp = per.filter(pl.col("pos").is_in(["C", "L", "R"]) if pos == "F" else pl.col("pos") == "D").sort("toi", "player_id", descending=[True, False]).head(top)
+        ids = grp["player_id"].to_list()
+        for r in grp.iter_rows(named=True):
+            if r["player_id"] in skip or r["player_id"] in expected_in:
+                continue
+            missed = len(team_games) - 1 - team_games.index(r["last"])
+            if missed >= 1 and r["gp"] >= 2:
+                gone.setdefault(missed, []).append((72 + (top - ids.index(r["player_id"])), r["player_id"]))
+    return gone
+
+
 def preview_facts(away: str, home: str, before: str, W: Words, season: int = CURRENT_SEASON, likely: dict | None = None,
                   gid: int | None = None, expected_in: set | None = None) -> dict:
     """Everything the preview story can say, from games before `before` (a date). `expected_in` holds the players
@@ -718,15 +742,7 @@ def preview_facts(away: str, home: str, before: str, W: Words, season: int = CUR
         if len(team_games) >= 3:
             per = this.group_by("player_id").agg(gp=pl.len(), toi=pl.col("sec").mean(), pos=pl.col("pos").first(),
                                                  last=pl.col("game_id").max())
-            gone = {}  # players who missed the same stretch share one item (Sora, 2026-10-12)
-            for pos, top in (("F", 6), ("D", 4)):
-                grp = per.filter(pl.col("pos").is_in(["C", "L", "R"]) if pos == "F" else pl.col("pos") == "D").sort("toi", "player_id", descending=[True, False]).head(top)
-                for r in grp.iter_rows(named=True):
-                    if r["player_id"] in skip:
-                        continue  # told as "Out"
-                    missed = len(team_games) - 1 - team_games.index(r["last"])
-                    if missed >= 1 and r["gp"] >= 2:
-                        gone.setdefault(missed, []).append((72 + (top - grp["player_id"].to_list().index(r["player_id"])), r["player_id"]))
+            gone = _missing_regulars(per, team_games, skip, expected_in)
             for missed, who in gone.items():
                 if len(who) > MISSING_MAX:
                     continue  # that many regulars out at once is a data gap, not a story
@@ -1420,7 +1436,7 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
             same = ups[home][1] == ups[away][1]
             X2 = _cap(W.the(t2))
             if then.startswith(X2 + " have ") and i + 2 < len(sents) and sents[i + 2].startswith(X2 + " "):
-                then = f"{W.place(t2)} has " + then[len(X2 + " have "):]  # "... Florida has won two in a row. The Panthers won ..."
+                then = f"{W.place_verb(t2, 'has', 'have')} " + then[len(X2 + " have "):]  # "... Florida has won two in a row. The Panthers won ..."
             elif then.startswith("The "):
                 then = "the " + then[4:]
             sents[i: i + 2] = [first[:-1] + (", and " if same else ", while ") + then]
@@ -1428,7 +1444,7 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
         for t in (home, away):
             X = _cap(W.the(t))
             if sents[i].startswith(X + " have won") and sents[i + 1].startswith(X + " "):
-                sents[i] = f"{W.place(t)} has won" + sents[i][len(X + " have won"):]
+                sents[i] = f"{W.place_verb(t, 'has', 'have')} won" + sents[i][len(X + " have won"):]
     for t, f in facts["form"].items():
         k, n = f["streak"]
         if k == "winless" and n >= 4 and n == len(f["res"]):  # no win yet: the story of their season
@@ -1570,8 +1586,21 @@ def _leader(t: str, before: str, season: int) -> tuple[int, int] | None:
 
 def _goals(gid: int, season: int, home_id: int) -> list[dict]:
     """The game's goals in order (shootout left out): period, seconds into it, team side, scorer and helpers, strength."""
-    ev = tables.read(TABLES / str(season) / "events.parquet").filter((pl.col("game_id") == gid) & pl.col("type").is_in(["goal", "penalty"]))
+    allev = tables.read(TABLES / str(season) / "events.parquet").filter(
+        (pl.col("game_id") == gid) & pl.col("type").is_in(["goal", "penalty", "delayed-penalty", "faceoff"]))
+    ev = allev.filter(pl.col("type").is_in(["goal", "penalty"]))
     pens = [(r["team_id"], r["sec"]) for r in ev.filter(pl.col("type") == "penalty").iter_rows(named=True)]
+    # a delayed-penalty signal since the last faceoff: the extra attacker is the delayed call's, not a pulled goalie
+    # (ANA at LAK, outside notes Nov 28: the call came 39 seconds before the goal, so the 2-second penalty check missed it)
+    marks = sorted((r["sort"], r["type"]) for r in allev.filter(pl.col("type").is_in(["delayed-penalty", "faceoff"])).iter_rows(named=True))
+
+    def signalled(at) -> bool:
+        last = None
+        for srt, ty in marks:
+            if srt >= at:
+                break
+            last = ty
+        return last == "delayed-penalty"
     out, hs, as_ = [], 0, 0
     gx = TABLES / str(season) / "goals.parquet"
     xg = ({r["event_id"]: r["xg"] for r in tables.read(gx, columns=["game_id", "event_id", "xg"]).filter(pl.col("game_id") == gid).iter_rows(named=True)}
@@ -1589,7 +1618,8 @@ def _goals(gid: int, season: int, home_id: int) -> list[dict]:
         # their sixth skater stood in for their own goalie, so he is no power-play advantage: Fantilli's 6-on-5 goal
         # during a delayed penalty (code 0651, CBJ at MIN 2026-10-18) read "on the power play" (outside notes)
         sk = mine - 1 if own_off and not empty else mine
-        delayed = own_off and not empty and sk == theirs and any(tid != r["team_id"] and abs(sec - r["sec"]) <= 2 for tid, sec in pens)
+        flagged = signalled(r["sort"])
+        delayed = own_off and not empty and sk == theirs and (flagged or any(tid != r["team_id"] and abs(sec - r["sec"]) <= 2 for tid, sec in pens))
         strength = ("ps" if ps else "en" if empty else "dp" if delayed else "pp" if sk > theirs else "sh" if sk < theirs
                     else "ev")
         hs, as_ = hs + home, as_ + (not home)
@@ -1604,7 +1634,7 @@ def _goals(gid: int, season: int, home_id: int) -> list[dict]:
                     # against the other side at that moment (a delayed penalty also puts six skaters out; 2026-10-17,
                     # Sora's review: a second-period goal read "with the goalie pulled")
                     "own_extra": ((code[0] == "0") if not home else (code[3] == "0")) and mine > theirs and r["period"] >= 3
-                    and not any(tid != r["team_id"] and abs(sec - r["sec"]) <= 2 for tid, sec in pens)})
+                    and not flagged and not any(tid != r["team_id"] and abs(sec - r["sec"]) <= 2 for tid, sec in pens)})
     return out
 
 
@@ -2777,6 +2807,18 @@ def goalie_new_club(gid: int, season: int, pid: int) -> tuple[int, str] | None:
     return here.height + 1, other["team"][-1]
 
 
+def behind_in_third(goals: list, side, team: str) -> bool:
+    """Whether `team` trailed at any point of the third period or overtime (going into it, or after a goal in it)."""
+    us = them = 0
+    for g in goals:
+        if g["period"] >= 3 and them > us:
+            return True
+        us, them = (us + 1, them) if side(g) == team else (us, them + 1)
+        if g["period"] >= 3 and them > us:
+            return True
+    return False
+
+
 def _goalie_lines(r: dict, winner: str, loser: str, W, name, said: set, head: str, pk=None, season: int | None = None) -> list[str]:
     """Both starters' nights in one sentence, in every story (Sora's review of 2025-26 against NHL.com and AP,
     2026-10-17: the goalies were the most-missed fact, 530 games). The winner's goalie "made 30 saves"; a shutout
@@ -3202,7 +3244,12 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
     # the Blackhawks" for a 5-2 win, "The Blackhawks handle the Blues" when St. Louis had more of the play)
     en_last = bool(goals) and goals[-1]["strength"] == "en" and side(goals[-1]) == winner
     real = ws - ls - (1 if en_last else 0)  # the margin before an empty-net goal
-    if real <= 1 and ws - ls == 2:
+    # behind at any point of the third: a comeback is never "hold off" (DAL at STL and SEA at EDM, outside notes Nov 27)
+    behind3 = behind_in_third(goals, side, winner)
+    hold = ["rally past", "come back to beat"] if behind3 else ["get past", "hold off"]
+    if real <= 1 and ws - ls == 2 and behind3:
+        base = [f"{W_} beat {L_}", f"{W_} rally past {L_}", f"{W_} come back to beat {L_}"]
+    elif real <= 1 and ws - ls == 2:
         # one goal until the empty-netter: "hold off", not "squeak past" a 4-2 or 3-1 final (outside notes, Nov 3 and 7)
         base = [f"{W_} beat {L_}", f"{W_} get past {L_}", f"{W_} hold off {L_}"]
     elif real <= 1:
@@ -3215,7 +3262,7 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
     star = _star_line(night, winner, last, N)
     if star:  # "The Flames beat the Red Wings" was the stiffest headline of the night when Farabee had three points (Oct 24)
         # the verb keeps what the plain headline said about the margin ("edge" for one goal, "handle" for a romp)
-        verbs = ["beat", "get past", "hold off"] if real <= 1 and ws - ls == 2 else ["beat", "edge", "get past"] if real <= 1 else ["beat", "take down"] if real == 2 else \
+        verbs = ["beat", *hold] if real <= 1 and ws - ls == 2 else ["beat", "edge", "get past"] if real <= 1 else ["beat", "take down"] if real == 2 else \
             ["beat", "take down"] + (["handle"] if share is None or share >= 0.5 else [])
         heads.append((30, f"{star} as {W.the(winner)} {pk(verbs, 'base2')} {L_}"))
     else:
@@ -3224,7 +3271,7 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         two = [r_ for r_ in night.iter_rows(named=True) if r_["team"] == winner and r_["player_id"] in N and r_["g"] >= 1 and r_["pts"] >= 2]
         if two:
             r_ = max(two, key=lambda r_: (r_["pts"], r_["g"]))
-            verbs = ["beat", "get past", "hold off"] if real <= 1 and ws - ls == 2 else ["beat", "edge", "get past"] if real <= 1 else ["beat", "take down"]
+            verbs = ["beat", *hold] if real <= 1 and ws - ls == 2 else ["beat", "edge", "get past"] if real <= 1 else ["beat", "take down"]
             heads.append((20, f"{last(r_['player_id'])} has {_pts_words(int(r_['g']), int(r_['pts'] - r_['g']))} as {W.the(winner)} {pk(verbs, 'base2')} {L_}"))
     from pipeline.export import goalie_streaks
     heads += goalie_streaks.story(gid, season, N, lambda pid: N.get(pid, ""), W, winner, loser, pk)["heads"]
@@ -3388,6 +3435,11 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
             after = _wipe_after(mine, goals, t == home, t == winner, ws - ls, end, lambda pool: _pick(pool, gid, "wipe", t))
             if after and "got it back" not in after and "gave it back" not in after and "gave them back" not in after and "didn’t wait" not in after:
                 s1.append(after.strip())
+    # returns and debuts with no goal to ride on come before the shootout, which ends the game (Monahan, CBJ at NJD,
+    # outside notes Nov 25)
+    if after_goals:
+        s1 += _first_lines(gid, season, G, P, N, W, name, said, winner, loser, told=told_first, found=after_goals,
+                           kinds=("debut", "return", "club_debut"), goals_told=True, saves=saves_, in_net=net_firsts)
     if end == "SO":
         line = timeline.shootout_line(gm)
         if s1 and s1[-1].startswith(("Those disallowed goals stung", "That disallowed goal stung")):
@@ -3398,9 +3450,6 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
             s1.append(line)
     for f_ in hat_lines:
         s1 += f_()
-    if after_goals:
-        s1 += _first_lines(gid, season, G, P, N, W, name, said, winner, loser, told=told_first, found=after_goals,
-                           kinds=("debut", "return", "club_debut"), goals_told=True, saves=saves_, in_net=net_firsts)
     for b in _big_nights(night, winner, loser, W, name, said, last, big_told | hat_ids, verb="finished with"):
         # "McDavid scored again ... McDavid added three assists" -> "He added three assists" (voice loop, round two)
         who = b.split(" ", 1)[0]
@@ -3464,9 +3513,12 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         elif share >= 0.55 and outshot_by:
             s2.append(pk([f"{_cap(Ln)} had more of the shots, {sl}-{sw}, but {Wn} had the better ones.",
                           f"{_cap(Ln)} outshot {Wn} {sl}-{sw}, but {W.poss(winner)} chances were the more dangerous ones."], "fair-shots"))
+        elif share >= 0.6 and outshot:
+            s2.append(f"{_cap(Wn)} carried the play{outshot}, and got the result to match.")
         elif share >= 0.6:
-            s2.append(pk([f"{_cap(Wn)} carried the play{outshot}, and got the result to match.",
-                          f"{_cap(Wn)} drove the play{outshot}, and the scoreboard caught up."], "fair6"))
+            # without more shots, "drove the play, and the scoreboard caught up" read wrong in a 1-0 game outshot 30-29
+            # (CGY at NYR, outside notes Nov 28): the better chances are the claim
+            s2.append(f"{_cap(Wn)} had the better of the chances, and got the result to match.")
         elif share >= 0.55:
             s2.append(pk([f"{_cap(Wn)} had the better of the chances{outshot}.", f"{_cap(Wn)} had a bit more of the good stuff{outshot}."], "fair55"))
         elif share <= 0.4:
@@ -3514,7 +3566,10 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         iron = []
     s2 += iron
     s2 += net_firsts
-    s2 += _goalie_lines(r, winner, loser, W, name, said, head, pk, season)
+    # a goalie the first paragraph named only for stopping a penalty shot still gets his night told (Knight, CHI at
+    # SEA, outside notes Nov 25: his 29 saves went untold)
+    ps_only = {x.get("goalie") for x in gm.ps_stopped} - {c[1].get("id") for c in gm.changes}
+    s2 += _goalie_lines(r, winner, loser, W, name, said - ps_only, head, pk, season)
     # goalie streaks (Sora, 2026-10-30: Kochetkov's nine straight wins to open the season went untold)
     runs_ = goalie_streaks.story(gid, season, N, name, W, winner, loser, pk)
     s2 += runs_["sents"]

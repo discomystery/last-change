@@ -242,11 +242,11 @@ def scoring(t: str, season: int, day: str, W) -> str | None:
         word, q = ("most", r) if r <= n / 2 else ("fewest", n + 1 - r)
         return f"the {word}" if q == 1 else f"the {ordinal_word(q)} {word}"
     if edge("gfpg") and edge("gapg"):
-        return f"{W.place(t)} has scored {s['gfpg']:.2f} goals a game, {rk('gfpg')} in the league, and allowed {s['gapg']:.2f}, {rk('gapg')}."
+        return f"{W.place_verb(t, 'has', 'have')} scored {s['gfpg']:.2f} goals a game, {rk('gfpg')} in the league, and allowed {s['gapg']:.2f}, {rk('gapg')}."
     if edge("gfpg"):
-        return f"{W.place(t)} has scored {s['gfpg']:.2f} goals a game, {rk('gfpg')} in the league."
+        return f"{W.place_verb(t, 'has', 'have')} scored {s['gfpg']:.2f} goals a game, {rk('gfpg')} in the league."
     if edge("gapg"):
-        return f"{W.place(t)} has allowed {s['gapg']:.2f} goals a game, {rk('gapg')} in the league."
+        return f"{W.place_verb(t, 'has', 'have')} allowed {s['gapg']:.2f} goals a game, {rk('gapg')} in the league."
     return None
 
 
@@ -512,10 +512,13 @@ def how_they_play(away: str, home: str, fp: dict, season: int, day: str, W, gist
     for i, (ln, ks) in enumerate(lines):
         if ln.startswith("Both"):
             continue
-        if len(_names(ks)) == 1 and not _names(ks) & paired_kinds:
+        both_named = W.the(away).lower() in ln.lower() and W.the(home).lower() in ln.lower()
+        if len(_names(ks)) == 1 and (not _names(ks) & paired_kinds or both_named):
             # a contrast of one habit ("the Kings hound the puck, but the Bruins sit back") already tells both clubs:
             # tied to one club's habit with "so" it read in circles ("They also sit back ..., so the Kings hound the
-            # puck, but they sit back", outside notes Nov 15 and 17), so it stands alone and the habit leaves both lists
+            # puck, but they sit back", outside notes Nov 15 and 17), so it stands alone and the habit leaves both lists.
+            # The same goes for a contrast whose habit has a meeting partner ("They also take a lot of low-quality shots
+            # (31st), so the Bruins wait for good looks, but they settle for hopeful ones", outside notes Nov 27 and 28)
             k = next(iter(_names(ks)))
             picks = {t: [x for x in v if x[1] != k] for t, v in picks.items()}
             continue
@@ -879,7 +882,7 @@ def _options(t: str, season: int, day: str, gg: pl.DataFrame, dec: dict, W) -> s
     (a, na, la), (b, nb, lb) = counts.select("goalie_id", "n", "last").rows()
     latest = a if la >= lb else b
     n_games = recent["game_id"].n_unique()
-    first = f"{W.place(t)} has two options in net: {tag(a)} and {tag(b)}"
+    first = f"{W.place_verb(t, 'has', 'have')} two options in net: {tag(a)} and {tag(b)}"
     last_name = lambda pid: names[pid].split(" ", 1)[1]
     if na >= CLEAR * nb and latest == b:
         # a clear first choice whose backup got the last start: he is the one to expect back, not a coin flip
