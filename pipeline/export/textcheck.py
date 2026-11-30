@@ -39,6 +39,8 @@ ERRORS = [
     (r"[a-z]'s\b|[a-z]n't\b", "straight apostrophe (use ’)"),
     (r"\b(?:but|while) them\b|\bthem, who\b", "\"them\" as a clause's subject (say \"they\")"),
     (r"\beven\b[^.]*\beven\b", "\"even\" twice in one sentence"),
+    (r"\b[Tt]he (?:Rangers|Islanders|Isles) (?:has|is|was|hasn’t|isn’t|wasn’t)\b", "a team name with a singular verb (the Rangers have)"),
+    (r"\bperiod was a wild one\b|\bIt was a busy \w+ period\.", "filler period line (give the goal count)"),
 ]
 ERRORS = [(re.compile(p, re.I if not any(c.isupper() for c in p.replace("\\b", "")) else 0), why) for p, why in ERRORS]
 OPENS_CONTRAST = re.compile(r"(?:Even though|Although|Though|While)\b")  # the house rule of 2026-10-15

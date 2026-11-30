@@ -13,6 +13,9 @@ class W:
     def place(self, t):
         return {"FLA": "Florida", "WPG": "Winnipeg"}[t]
 
+    def place_verb(self, t, sing, plural):
+        return f"{self.place(t)} {sing}"
+
 
 def dims(**kw):
     return {"dims": {k: {"blend": {"pct": p, "rank": r}} for k, (p, r) in kw.items()}}
@@ -214,3 +217,15 @@ def test_a_low_end_said_as_more_of_something_reads_its_pill_that_way():
     tips = {}
     assert pm.rank_tag("depth", {"rank": 31, "pct": 3}, tips, "lean on their stars") == " (2nd most)"
     assert pm.rank_tag("physical", {"rank": 31, "pct": 3}, tips, "rarely throw hits") == " (2nd lowest)"
+
+
+def test_a_contrast_of_one_habit_stands_alone(monkeypatch):
+    """"They also take a lot of low-quality shots (31st), so the Bruins wait for good looks, but they settle for hopeful
+    ones" (outside notes Nov 27 and 28): a contrast that names both clubs is never tied to one club's habit."""
+    monkeypatch.setattr(pm, "scoring", lambda *a: None)
+    monkeypatch.setattr(pm, "stat_words", lambda *a: {})
+    fp = {"WPG": dims(quality=(3, 31), depth=(2, 32), physical=(95, 2)), "FLA": dims(quality=(97, 2), inClose=(95, 2))}
+    line = ("The Panthers wait for good looks, but the Jets settle for hopeful ones.", {"quality"})  # an edge call: plain trait names
+    s = pm.how_they_play("WPG", "FLA", fp, 2026, "2026-10-30", W(), gists=[line], key=(1,))
+    assert "so the Panthers wait" not in s and "but they settle" not in s
+    assert "the Panthers wait for good looks, but the Jets settle for hopeful ones" in s.replace("The Panthers", "the Panthers")

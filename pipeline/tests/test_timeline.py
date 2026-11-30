@@ -203,7 +203,20 @@ def test_a_goalie_replaced_at_the_break_after_two_is_not_pulled():
     gm = _game([(1, 300, True, 3, "ev"), (1, 900, True, 4, "ev")])
     gm.W.places["DET"] = "Detroit"
     c = ("DET", {"id": 1, "name": "John Gibson", "ga": 2}, {"id": 2, "name": "Daniil Tarasov", "came_in": {"sec": 1200}}, "break")
-    assert timeline._change(gm, c) == "Cole Caufield took over from Alex Newhook in net for Detroit to start the second, after two goals against."
+    # and no reason either way (SEA at EDM, outside notes Nov 27: Grubauer left hurt after two)
+    assert timeline._change(gm, c) == "Cole Caufield replaced Alex Newhook in net for Detroit to start the second."
+
+
+def test_a_reliever_gets_his_saves_and_no_rest_of_the_period():
+    # PIT at BUF, outside notes Nov 27: "turned to Alex Lyon for the rest of the second" (he played into the third),
+    # and his 17 of 18 went untold
+    gm = _game([(1, 300, True, 3, "ev"), (1, 900, True, 4, "ev")])
+    gm.W.places["DET"] = "Detroit"
+    c = ("DET", {"id": 1, "name": "John Gibson", "ga": 4}, {"id": 2, "name": "Daniil Tarasov", "came_in": {"sec": 1500}, "shots": 18, "saves": 17}, True)
+    out = timeline._change(gm, c)
+    assert "rest of" not in out and out.endswith("stopped 17 of the 18 shots he faced.")
+    c[2].update(shots=2, saves=2)
+    assert timeline._change(gm, c).endswith("stopped both shots he faced.")
 
 
 def test_a_first_point_rides_on_the_goal_he_set_up():

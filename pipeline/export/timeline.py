@@ -199,12 +199,16 @@ def paragraph(gm: Game) -> list[str]:
                 owned = [f"The {PERIODS[p_now]} period belonged to {W.the(sides.pop())}."] if len(sides) == 1 and p_now <= 3 else []
                 per_side = {t_: sum(1 for g in goals if g["period"] == p_now and gm.side(g) == t_) for t_ in (gm.home, gm.away)}
                 big_t = max(per_side, key=per_side.get)
-                if not owned and per_side[big_t] >= 4 and p_now <= 3:
+                first_side = next(gm.side(g) for g in goals if g["period"] == p_now)
+                # only when they scored the period's first goal: said ahead of the other side's earlier goal it read as
+                # if that goal came after their four (WSH at PHI, outside notes Nov 25)
+                if not owned and per_side[big_t] >= 4 and p_now <= 3 and first_side == big_t:
                     # one side's big period said as theirs, not both teams' total (EDM at CAR, outside notes Nov 21:
                     # "seven goals in the second period alone" hid the Hurricanes' five)
                     owned = [f"{_cap(W.the(big_t))} scored {num(per_side[big_t])} times in the {PERIODS[p_now]}."]
-                pool = owned or ([f"It was a busy {PERIODS[p_now]} period.", f"The {PERIODS[p_now]} period was a wild one."] if n_ == 4 else
-                        [f"The {PERIODS[p_now]} period brought {num(n_)} goals.", f"There were {num(n_)} goals in the {PERIODS[p_now]} period alone."])
+                # the goal count, never "It was a busy second period." / "The third period was a wild one." (filler that
+                # read as a heading, outside notes Nov 24 and 28)
+                pool = owned or [f"The {PERIODS[p_now]} period brought {num(n_)} goals.", f"There were {num(n_)} goals in the {PERIODS[p_now]} period alone."]
                 # each wording once a story: "was a wild one" for both the second and the third read canned (outside
                 # notes, Oct 22, four games); a repeat falls back to the goal count
                 fresh = [x for x in pool if x.split(PERIODS[p_now])[-1] not in gm.said] or [f"The {PERIODS[p_now]} period brought {num(n_)} goals."]
@@ -964,16 +968,34 @@ def _change(gm: Game, c: tuple) -> str:
             {1200: " to start the second", 2400: " to start the third"}.get(sec, " for overtime")
     if came.get("back"):
         return f"{who(rl)} filled in for {who(f)} for {rl['toi']}{per} before {W.place(t)} went back to {who(f)}."
-    rest = per.replace(" in ", " for the rest of ", 1) if per.startswith(" in ") else per  # both played in that period
+    # never "for the rest of the second": Lyon came in during the second and played into the third (PIT at BUF,
+    # outside notes Nov 27)
+    rest = per
+    # the reliever's own night, so the paragraph-two goalie sentence (starters only) doesn't leave his team out
+    # (Lyon 17 of 18, Daccord 9 of 9; outside notes Nov 27)
+    shots, saves = rl.get("shots") or 0, rl.get("saves") or 0
+
+    def done(head: str) -> str:  # his name a second time is his surname (gm.name gives the full name once)
+        if not shots:
+            return head
+        if saves == shots:
+            what = {1: "the only shot", 2: "both shots"}.get(shots, f"all {num(saves) if saves < 10 else saves} shots")
+        else:
+            what = f"{num(saves, 'none')} of the {num(shots)} shots" if shots < 10 else f"{saves} of the {shots} shots"
+        return head + f" {who(rl)} stopped {what} he faced."
+    if pulled == "break" and (f.get("ga") or 0) <= 2:
+        # an intermission swap after two goals or fewer is not told as a hook: we can't tell an injury or a rest from
+        # a benching (Grubauer left SEA at EDM hurt after two, Nov 27), so no reason either way
+        return done(f"{who(rl)} replaced {who(f)} in net for {W.place(t)}{rest}.")
     if pulled == "break":
-        return f"{who(rl)} took over from {who(f)} in net for {W.place(t)}{rest}, after {goals_n(f['ga'])} against."
+        return done(f"{who(rl)} took over from {who(f)} in net for {W.place(t)}{rest}, after {goals_n(f['ga'])} against.")
     if pulled:
-        return f"{_cap(W.place(t))} pulled {who(f)} after {goals_n(f['ga'])} and turned to {who(rl)}{rest}."
+        return done(f"{_cap(W.place(t))} pulled {who(f)} after {goals_n(f['ga'])} and turned to {who(rl)}{rest}.")
     if came.get("how") == "mid":
         # never "finished it": a starter can come back once the reliever is pulled for an extra attacker (Husso, ANA at
         # STL, outside notes Nov 17), and the box doesn't say who was in the crease at the horn
-        return f"{who(rl)} replaced {who(f)} in net for {W.place(t)}{per}."
-    return f"{who(rl)} took over from {who(f)} in net for {W.place(t)}{rest}."
+        return done(f"{who(rl)} replaced {who(f)} in net for {W.place(t)}{per}.")
+    return done(f"{who(rl)} took over from {who(f)} in net for {W.place(t)}{rest}.")
 
 
 def _stretch(s: int) -> str:

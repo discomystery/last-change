@@ -168,7 +168,7 @@ class Season:
         return sorted(out, key=lambda x: x["sec"])
 
     def regular(self, gid: int, tid: int, pid: int) -> bool:
-        """A top-nine forward or top-four defenseman by average ice time in the club's earlier games this season (three
+        """A top-nine forward or top-six defenseman by average ice time in the club's earlier games this season (three
         games needed). A depth forward who stops playing mid-game is as likely a coach's choice as anything else (Sora,
         2026-10-16: MacEwen, a healthy scratch for six games, was told as having left; McKenna's was the coach's call)."""
         if self._pg is None:
@@ -178,7 +178,9 @@ class Season:
         pos = self.pos.get((gid, pid))
         d = pos == "D"
         pool = mine.filter((pl.col("pos") == "D") if d else (pl.col("pos") != "D") & (pl.col("pos") != "G")).sort("avg", descending=True)
-        return pid in pool["player_id"].head(4 if d else 9).to_list()
+        # top six D: a club's defensemen play close to the same minutes, and a defenseman is rarely sat mid-game, so
+        # a fifth or sixth D who leaves is told (Tanev, TOR at PIT, sixth by ice time; outside notes Nov 27)
+        return pid in pool["player_id"].head(6 if d else 9).to_list()
 
     def confirmed_out(self, gid: int, tid: int, pid: int, nxt: int | None) -> bool:
         """Whether something besides the shift chart says he was out: he sat out the club's next game, or the daily
