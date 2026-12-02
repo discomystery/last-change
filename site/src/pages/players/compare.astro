@@ -80,7 +80,7 @@ const boot = { base, players: skaters.map((p) => [p.id, p.name, p.team, p.pos]),
   let A: any = null, B: any = null;
   let yr: 'season' | 'last' = 'season';
 
-  const paints = (a: any, b: any) => [boot.colors.c[a.team] ?? SLATE, a.team === b.team ? SLATE : boot.colors.s[`${b.team}@${a.team}`] ?? boot.colors.c[b.team] ?? SLATE];
+  const paints = (a: any, b: any) => [boot.colors.h?.[`${b.team}@${a.team}`] ?? boot.colors.c[a.team] ?? SLATE, a.team === b.team ? SLATE : boot.colors.s[`${b.team}@${a.team}`] ?? boot.colors.c[b.team] ?? SLATE];
 
   // The numbers: a tug of war per stat, in each player's team color. Ice time by situation is only kept for this season.
   const STATS: [string, (s: any, p: any) => number | null | undefined, (v: number) => string, string?][] = [

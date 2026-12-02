@@ -79,36 +79,71 @@ const distance = (a: string, b: string) => {
 };
 
 /** Colours for a matchup: the home team keeps its own; the visitors switch to their second colour if the two are too
- * alike, and to slate if that is too alike as well. */
-export function matchupColours(away: string, home: string): { away: string; home: string } {
+ * alike, and to slate if that is too alike as well. One exception (KJ, 2026-12-02, Vegas at Los Angeles read as two
+ * greys in dark mode): when only one of the two clubs wears a neutral colour (Los Angeles' black and silver), the club
+ * with a real colour keeps it, wherever it plays, and the neutral club moves along its own greys instead, so a chart
+ * shows Vegas gold beside a darker or lighter Kings grey rather than two greys. */
+const isGrey = (hex: string) => { const [, a, b] = oklab(hex); return Math.hypot(a, b) < 0.03; };
+// A mid grey for a neutral club in dark mode when its silver and road white sit too close to the other club (4.6:1 on
+// the dark sheet, so it still reads as a chart mark and as text).
+const DARK_MID = '#7c8590';
+const pick = (options: string[], other: string, bar: number) =>
+  options.find((c) => distance(c, other) >= bar) ?? options.reduce((x, y) => (distance(x, other) >= distance(y, other) ? x : y));
+
+/** The neutral club's colour beside a coloured one: its own grey, its second colour if that is grey too, then black
+ * (light) or road white and a mid grey (dark), the first far enough from the other club, else the farthest. */
+function neutralPick(team: string, other: string, dark: boolean): string {
+  const second = SECOND[team] && isGrey(SECOND[team]) ? SECOND[team] : null;
+  if (!dark) return pick([teamColour(team), second, BLACK, FALLBACK].filter(Boolean) as string[], other, MIN_DISTANCE);
+  return pick([darkShade(teamColour(team), team), second && darkShade(second, team), ROAD_WHITE, DARK_MID].filter(Boolean) as string[], other, DARK_MIN_DISTANCE);
+}
+
+/** Which club, if either, keeps its colour while the other walks its greys: the coloured one, when exactly one of the
+ * two is neutral in that mode and their own colours clash. */
+function neutralSide(away: string, home: string, dark: boolean): 'away' | 'home' | null {
+  const a = dark ? darkShade(teamColour(away), away) : teamColour(away);
+  const h = dark ? darkShade(teamColour(home), home) : teamColour(home);
+  if (distance(a, h) >= (dark ? DARK_MIN_DISTANCE : MIN_DISTANCE) || isGrey(a) === isGrey(h)) return null;
+  return isGrey(a) ? 'away' : 'home';
+}
+
+function lightPair(away: string, home: string): { away: string; home: string } {
+  const side = neutralSide(away, home, false);
+  if (side === 'home') return { away: teamColour(away), home: neutralPick(home, teamColour(away), false) };
+  if (side === 'away') return { away: neutralPick(away, teamColour(home), false), home: teamColour(home) };
   const h = teamColour(home);
   const a = [teamColour(away), SECOND[away], FALLBACK].find((c) => c && distance(c, h) >= MIN_DISTANCE) ?? FALLBACK;
   return { away: a, home: h };
 }
 
-function darkAway(away: string, home: string): string {
-  const h = darkShade(teamColour(home), home);
-  const options = [darkShade(teamColour(away), away), SECOND[away] && darkShade(SECOND[away], away), ROAD_WHITE, darkShade(FALLBACK)].filter(Boolean) as string[];
-  return options.find((c) => distance(c, h) >= DARK_MIN_DISTANCE) ?? options.reduce((x, y) => (distance(x, h) >= distance(y, h) ? x : y));
+function darkPair(away: string, home: string): { away: string; home: string } {
+  const side = neutralSide(away, home, true);
+  const ownA = darkShade(teamColour(away), away), h = darkShade(teamColour(home), home);
+  if (side === 'home') return { away: ownA, home: neutralPick(home, ownA, true) };
+  if (side === 'away') return { away: neutralPick(away, h, true), home: h };
+  const options = [ownA, SECOND[away] && darkShade(SECOND[away], away), ROAD_WHITE, darkShade(FALLBACK)].filter(Boolean) as string[];
+  return { away: pick(options, h, DARK_MIN_DISTANCE), home: h };
 }
+
+export const matchupColours = lightPair;
 
 /** Whether a dark-mode colour is so pale (road white) that lighter shades of it toward the text colour can't be told
  * apart; charts built from shades fade those toward the dark sheet instead. */
 export const isPale = (hex: string) => oklab(hex)[0] >= 0.8 && Math.hypot(oklab(hex)[1], oklab(hex)[2]) < 0.03;
 
 /** The dark-mode colours `matchupPaint` gives each team, as plain hex values. */
-export const matchupDark = (away: string, home: string) => ({ away: darkAway(away, home), home: darkShade(teamColour(home), home) });
+export const matchupDark = darkPair;
 
 /** `matchupColours` as CSS values that follow light and dark mode. */
 export function matchupPaint(away: string, home: string): { away: string; home: string } {
-  return { away: both(matchupColours(away, home).away, darkAway(away, home)), home: teamPaint(home) };
+  const l = lightPair(away, home), d = darkPair(away, home);
+  return { away: both(l.away, d.away), home: both(l.home, d.home) };
 }
 
 /** Colours for score cards and ticket stubs (Sora, 2026-10-16): the abbreviations there are labelled text, so a clash
  * only switches the visitors to their second colour when that is a real colour (not black, grey or white) and clears
  * the same bar as the matchup colours; otherwise both teams keep their own colour (PHI orange beside DET red), never the
  * grey, road white or slate fallbacks. Charts that tell teams apart by colour alone use `matchupPaint`. */
-const isGrey = (hex: string) => { const [, a, b] = oklab(hex); return Math.hypot(a, b) < 0.03; };
 function cardPaint(away: string, home: string): string {
   const second = SECOND[away] && !isGrey(SECOND[away]) ? SECOND[away] : null;
   const own = teamColour(away), h = teamColour(home);
@@ -132,16 +167,18 @@ export function cardTable(): { c: Record<string, string>; s: Record<string, stri
 }
 
 /** Every matchup's colours in a small table for pages that draw games in the browser (home, team pages): each club's
- * own colour, plus the visitors' replacement for the pairs where either mode switches it (all as light-dark values). */
-export function matchupTable(): { c: Record<string, string>; s: Record<string, string> } {
-  const s: Record<string, string> = {};
+ * own colour, plus the visitors' replacement (`s`) and the home club's (`h`, a neutral home club beside a coloured
+ * visitor) for the pairs where either mode switches it (all as light-dark values), keyed `away@home`. */
+export function matchupTable(): { c: Record<string, string>; s: Record<string, string>; h: Record<string, string> } {
+  const s: Record<string, string> = {}, hm: Record<string, string> = {};
   const c = Object.fromEntries(Object.keys(COLOURS).map((a) => [a, teamPaint(a)]));
   for (const a of Object.keys(COLOURS)) for (const h of Object.keys(COLOURS)) {
     if (a === h) continue;
-    const m = matchupPaint(a, h).away;
-    if (m !== c[a]) s[`${a}@${h}`] = m;
+    const m = matchupPaint(a, h);
+    if (m.away !== c[a]) s[`${a}@${h}`] = m.away;
+    if (m.home !== c[h]) hm[`${a}@${h}`] = m.home;
   }
-  return { c, s };
+  return { c, s, h: hm };
 }
 
 /** Plain colours for drawing outside CSS (share cards): each club's own colour and the matchup's colours, for light
@@ -150,6 +187,6 @@ export function cardColours(away: string, home: string) {
   const own = (a: string) => ({ light: teamColour(a), dark: darkShade(teamColour(a), a) });
   return {
     own: { [away]: own(away), [home]: own(home) },
-    matchup: { [away]: { light: matchupColours(away, home).away, dark: darkAway(away, home) }, [home]: own(home) },
+    matchup: (() => { const l = lightPair(away, home), d = darkPair(away, home); return { [away]: { light: l.away, dark: d.away }, [home]: { light: l.home, dark: d.home } }; })(),
   };
 }
