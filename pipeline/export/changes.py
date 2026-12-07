@@ -98,6 +98,12 @@ def _roles_for(season: int, before: str | None, _stamp: tuple) -> dict[int, dict
            .agg(pl.len().alias("gp"), pl.col("sec").tail(25).mean(), pl.col("sec5").tail(25).mean(), pl.col("sec_pp").tail(25).mean(), pl.col("pos").last()))
     old = old.filter(pl.col("gp") >= 20)
     both = pl.concat([now.filter(pl.col("gp") >= 3), old.join(now.filter(pl.col("gp") >= 3), on=["team_id", "player_id"], how="anti")])
+    # last season's rank on the same club (30+ games): a long-time regular having a quiet start still counts (Hedman,
+    # ninth of Tampa's D by this season's ice time, was left off both Tampa pages; outside notes, Dec 2)
+    last = (old.filter(pl.col("gp") >= 30)
+            .with_columns(grp=pl.when(pl.col("pos") == "D").then(pl.lit("D")).otherwise(pl.lit("F")))
+            .with_columns(last_rank=(pl.col("sec5") + pl.col("sec_pp")).rank("ordinal", descending=True).over("team_id", "grp")))
+    last_rank = {(a, b): c for a, b, c in last.select("team_id", "player_id", "last_rank").iter_rows()}
     out: dict[int, dict[int, dict]] = {}
     for (tid,), t in both.group_by(["team_id"]):
         rows = t.with_columns(grp=pl.when(pl.col("pos") == "D").then(pl.lit("D")).otherwise(pl.lit("F")),
@@ -106,7 +112,7 @@ def _roles_for(season: int, before: str | None, _stamp: tuple) -> dict[int, dict
         # lifted penalty killers and dropped Taylor Hall, on Carolina's second line, to 10th (Sora, 2026-10-15).
         rows = rows.with_columns(toi_rank=(pl.col("sec5") + pl.col("sec_pp")).rank("ordinal", descending=True).over("grp"),
                                  worth_rank=pl.col("worth").rank("ordinal", descending=True))
-        out[tid] = {r["player_id"]: r for r in rows.iter_rows(named=True)}
+        out[tid] = {r["player_id"]: {**r, "last_rank": last_rank.get((tid, r["player_id"]), 99)} for r in rows.iter_rows(named=True)}
     return out
 
 
@@ -257,7 +263,11 @@ def notes(season: int, day: str | None = None) -> dict[str, list[dict]] | None:
             pid, ro = r["player_id"], role.get(r["player_id"])
             reported = r["status"] in ("injured", "suspended", "personal")
             star = pid in stars
-            if not star and (ro is None or ro["toi_rank"] > TOP[ro["grp"]] and ro["worth_rank"] > 5):
+            if not star and (ro is None or ro["toi_rank"] > TOP[ro["grp"]] and ro["worth_rank"] > 5 and ro["last_rank"] > TOP[ro["grp"]]):
+                continue
+            # a goalie who isn't dressing with nothing reported is the extra goalie, not one who is out (Husso, Anaheim's
+            # third goalie, read "have been without"; outside notes, Dec 1)
+            if r["pos"] == "G" and not reported and not r["report_status"]:
                 continue
             if not reported and (r["games_missed"] or 0) < UNREPORTED_MIN_MISSED:
                 continue

@@ -387,10 +387,14 @@ LINES_SAID = re.compile(r"\b(?:mov(?:ed|ing|es)|shuffl\w*|swap\w*|shift\w*|putti
 LINE_WORD = re.compile(r"\blines?\b(?! rushes)", re.I)
 SUSPENSION = re.compile(r"\bsuspen(?:ded|sion)\b", re.I)
 SUSP_LEN = re.compile(r"\b(\w+)[- ]game suspension|\bsuspended (?:for )?(\w+) games?", re.I)
-SUSP_RETURN = re.compile(r"\breturns? (?:after|from) (?:serving|(?:a|his) \w+[- ]game suspension)|\bcompletion of (?:a|his) .*suspension|\bwill return from (?:a|his) .*suspension", re.I)
+SUSP_RETURN = re.compile(r"\breturns?(?: to the lineup)? (?:after|from) (?:serving|(?:a|his) \w+[- ]game suspension)|\bcompletion of (?:a|his) .*suspension|\bwill return from (?:a|his) .*suspension", re.I)
 SUSP_SERVE = re.compile(r"\bserve the (?:\w+ and )?(?:final|last|\w+) game of (?:a|his)\b", re.I)
 SUSP_LAST = re.compile(r"\b(?:final|last) game of\b", re.I)
 HEALTHY = re.compile(r"\bhealthy scratch", re.I)
+# an injury return, said as a fact ("Carlsson will return after missing five games", "Sherwood was activated off
+# injured reserve and will play"; outside notes, Nov 29 and Dec 4): never read when the sentence is a maybe
+BACK_MISSED = re.compile(r"\b(?:will|is set to|is expected to) return(?: to the lineup)? after missing (?:the past |the last |the previous )?(\w+) games?", re.I)
+BACK_IR = re.compile(r"\bactivated (?:off|from) (?:long-term )?injured reserve\b.*\bwill (?:play|return|make)\b", re.I)
 WORDS_N = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 CERTAIN = re.compile(r"\bwill\b|\bexpected to\b|\bare going\b", re.I)
 # "...a conventional lineup after using 11 forwards and seven defensemen in a 4-3 win on Saturday" is about last game,
@@ -473,6 +477,10 @@ def status_facts(text: str | None, aliases: dict[str, list[str]], people: dict[i
             state = "returns" if SUSP_RETURN.search(s) else "serving" if SUSP_SERVE.search(s) else "suspended"
             out.append({"kind": "suspension", "team": people[p][0], "players": [p], "games": games, "state": state,
                         "last": bool(SUSP_LAST.search(s)) if state == "serving" else None})
+        if who and not SUSPENSION.search(s) and not MAYBE.search(s):
+            m = BACK_MISSED.search(s)
+            if m or BACK_IR.search(s):
+                out.append({"kind": "back", "team": people[who[0]][0], "players": [who[0]], "games": _n(m.group(1)) if m else None, "ir": not m})
         if HEALTHY.search(s) and who:
             out.append({"kind": "healthy", "team": people[who[0]][0], "players": [who[0]]})
     seen, unique = set(), []

@@ -438,6 +438,19 @@ def _out_notes(season: int, day: str) -> dict[str, list[dict]]:
     return {t: [n for n in ns if n.get("change") == "out" and n.get("pid")] for t, ns in notes.items()}
 
 
+def _busiest_in(season: int, day: str, tid: int, out: dict[int, dict]) -> bool:
+    """The goalie with the most of the club's starts this season (before `day`) is not out: two other goalies being
+    out is then no question of who's in net (outside notes, Dec 4: Meriläinen had 19 of Vancouver's 30 starts)."""
+    from pipeline.metrics import goalies
+    if not (TABLES / str(season) / "events.parquet").exists():
+        return False
+    st = goalies.per_game(season).filter(pl.col("started") & (pl.col("date") < day) & (pl.col("team_id") == tid))
+    if st.height < 5:
+        return False
+    top, n = st.group_by("goalie_id").len().sort("len").row(-1)
+    return top not in out and n / st.height >= 0.4
+
+
 def _starters_out(season: int, day: str, tid: int, out: dict[int, dict]) -> list[dict]:
     """Goalies who are out (reported, or missing a run of games) and started at least a fifth of the club's games (and
     three or more) this season or last, with that share. A goalie new to the club counts when he was that for his
@@ -451,6 +464,10 @@ def _starters_out(season: int, day: str, tid: int, out: dict[int, dict]) -> list
         # as one of the Canucks' two usual goalies because of last season's starts). IR and non-roster injury lists have
         # a report and stay.
         if r.get("status") in ("not_listed", "off_roster") and not r.get("report_status"):
+            continue
+        # listed but not dressing, with nothing reported, is the club's extra goalie, not one it is without (Husso,
+        # Anaheim's third goalie; outside notes, Dec 1)
+        if r.get("status") in ("available", "scratched") and not r.get("report_status"):
             continue
         for s in (season, season - 1):
             if not (TABLES / str(s) / "events.parquet").exists():
@@ -613,6 +630,8 @@ def preview_facts(away: str, home: str, before: str, W: Words, season: int = CUR
             told.append(n["pid"])
         n_games = len(results(G, t, season))
         keepers = _starters_out(season, day, tids.get(t, -1), reported.get(t, {}))
+        if len(keepers) >= 2 and _busiest_in(season, day, tids.get(t, -1), reported.get(t, {})):
+            keepers = []  # the club's busiest starter this season is available: no "Who’s in net" (Meriläinen, VAN, Dec 4)
         if len(keepers) >= 2:  # both of a club's usual goalies out: a little-used goalie gets the net (Sora's notes)
             from pipeline.export import changes
             out["heads"].append((80, f"Who’s in net for {W.the(t)}?"))
@@ -1303,6 +1322,14 @@ def _game_day(nhl: dict | None, away: str, home: str, day: str, W: "Words", N: d
                 items.append({"tag": "Suspension", "score": 62, "pid": pid, "text": f"{N[pid]} serves the last game of his {length}suspension."})
             else:
                 items.append({"tag": "Suspension", "score": 70, "pid": pid, "text": f"{N[pid]} serves a {length}suspension." if n else f"{N[pid]} is suspended."})
+        for f in said("back", t):  # an injury return NHL.com states: "Carlsson returns after missing five games, NHL.com says."
+            pid, n = f["players"][0], f.get("games")
+            if not N.get(pid) or pid in back:
+                continue
+            back.add(pid)
+            text = (f"{N[pid]} returns after missing {num(n)} {'game' if n == 1 else 'games'}, NHL.com says." if n
+                    else f"{N[pid]} is back off injured reserve, NHL.com says.")
+            items.append({"tag": "Back in", "score": 70, "pid": pid, "text": text})
         runs = _scratch_runs(season, day, t)
         healthy = {f["players"][0] for f in said("healthy", t)}
         hurt = set(_availability(season, day).get(t, {})) | _listed_injured(season, day, t)  # missed games for a reason: not a scratch run
@@ -1626,6 +1653,8 @@ def _goals(gid: int, season: int, home_id: int) -> list[dict]:
         out.append({"period": r["period"], "sec": r["sec"] - 1200 * (r["period"] - 1), "home": home, "p1": r["p1"], "p2": r["p2"], "p3": r["p3"],
                     "xg": xg.get(r["event_id"]),
                     "strength": strength, "hs": hs, "as": as_,
+                    # two men up with both goalies in: "on a 5-on-3", not just "on the power play" (outside notes, Nov 29)
+                    "two": strength == "pp" and not own_off and not empty and (mine, theirs) == (5, 3),
                     # the other side had pulled its goalie for an extra attacker (more skaters than the scorers), not
                     # just left the net during a delayed penalty
                     "extra": empty and theirs > mine,
@@ -2698,6 +2727,10 @@ def record_line(G: pl.DataFrame, day: str, winner: str, loser: str, W, season: i
     played = G.filter(pl.col("date") <= day)
     standing = standing or {}
     swap = standing.get("_swap")
+    # a loser past regulation took a point: "picked up a point to move to 4-3-1", not "fell to" (outside notes, Dec 2)
+    past = played.filter(pl.col("game_id") == gid)["last_period"].to_list() if "last_period" in played.columns else []
+    lose_pool = (["picked up a point to move to", "got a point out of it and moved to"] if past and past[0] in ("OT", "SO")
+                 else ["fell to", "dropped to"])
     if swap and winner not in skip and loser not in skip:
         # one sentence for a place taken straight from the club they beat: "The Hurricanes improved to 10-2-2 and took
         # first place in the Metropolitan from the Devils, who fell to 9-3-1."
@@ -2707,10 +2740,10 @@ def record_line(G: pl.DataFrame, day: str, winner: str, loser: str, W, season: i
         if sank and f"the {(div := sank.rsplit(' the ', 1)[-1])}" in head:
             sank = sank[: -len(div)] + "division"  # "took seventh place in the Metropolitan ... sank to the bottom of the division"
         line = (f"{_cap(W.the(winner))} {_pick(['improved to', 'moved to'], gid, 'rec', winner)} {record(results(played, winner, season))} "
-                f"and {head} {W.the(loser)}, who {_pick(['fell to', 'dropped to'], gid, 'rec', loser)} {record(results(played, loser, season))}{sank}.")
+                f"and {head} {W.the(loser)}, who {_pick(lose_pool, gid, 'rec', loser)} {record(results(played, loser, season))}{sank}.")
         return f"{line} {extra}" if extra else line
     parts, alone = [], []
-    for t, pool in ((winner, ["improved to", "moved to"]), (loser, ["fell to", "dropped to"])):
+    for t, pool in ((winner, ["improved to", "moved to"]), (loser, lose_pool)):
         if t not in skip:
             st = standing.get(t)
             # a winner that still slipped, or a loser that still climbed, reads with "but": "fell to 8-5-0 but moved up to second"
@@ -3187,7 +3220,10 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         Ln_ = W.nick.get(loser, loser)
         heads.append((86, pk([f"{W_} hold off a {Ln_} charge", f"{W_} survive a {Ln_} rally", f"{W_} hang on against {L_}", f"{W_} survive a scare"], "rally")))
     if share is not None and share <= 0.35 and ws - ls <= 2:
-        thief = wg["name"].split(" ", 1)[-1] if wg and (wg.get("gsax") or 0) >= 1 else None
+        # the goalie gets the credit only for a big night: Talbot (22 of 25) and Commesso (24 of 26) both "robbed" a club
+        # on one slate (outside notes, Nov 30)
+        thief = (wg["name"].split(" ", 1)[-1] if wg and (wg.get("gsax") or 0) >= 1 and ((wg.get("gsax") or 0) >= 2 or (wg.get("saves") or 0) >= 30)
+                 else None)
         where = f" {W.at(home)}" if winner == away else ""
         if set_up_wins(goals, winner == home):  # their goals were well-made plays: no "robbery" or "got away with one"
             heads.append((90, pk([f"{thief} steals one{where}", f"{thief} robs {L_}{where}"], "steal") if thief else
@@ -3759,7 +3795,7 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
     # a home opener with nothing to join reads best on the record line: "the Canucks fell to 1-1-0 in their home opener"
     ho = next((i for i in picked if i["tag"] == "Home opener"), None)
     if ho and rec:
-        m_ = re.search(re.escape(W.the(home)) + r" (?:improved|moved|fell|dropped|slipped|are|went)[^,.]*? to \d+-\d+-\d+", rec, re.I)
+        m_ = re.search(re.escape(W.the(home)) + r" (?:improved|moved|fell|dropped|slipped|are|went|picked up a point|got a point)[^,.]*? to \d+-\d+-\d+", rec, re.I)
         if m_:
             rec = rec[:m_.end()] + (" with a win in their home opener" if winner == home else " in their home opener") + rec[m_.end():]
             picked.remove(ho)
