@@ -118,16 +118,20 @@ def _who(season: int) -> dict[int, dict]:
     out = {}
     for tid, u in win_model.next_lineups([season]).items():
         team = abbr.get(tid)
-        without = [p for p, v in u["missing"] if v >= KEY_PLAYER and (team, p) in out_now]
-        # A star the rating has stopped counting on (out a long time) is still news to a reader.
-        without = without or [p for p, t in stars.items() if (team, p) in out_now]
+        # A star out is named first, even one the rating has stopped counting on (out a long time): "will be without
+        # Hagel" with Kucherov out read as if we didn't know who was missing (outside notes, Dec 5)
+        star_out = sorted((p for p in stars if (team, p) in out_now), key=lambda p: stars[p] != "franchise")
+        without = star_out + [p for p, v in u["missing"] if v >= KEY_PLAYER and (team, p) in out_now and p not in star_out]
         back = [p for p, v in u["back"] if v >= KEY_PLAYER and p in u["in"]]
-        r = out_now[(team, without[0])] if without else {}
-        out[tid] = {"without": names.get(without[0]) if without else None, "back": names.get(back[0]) if back else None,
-                    "maybe": r.get("report_status") == "day",  # day to day: he may still play
-                    # "will be without" needs a report or a run of missed games (eye test, 2026-10-13: five of 43 named
-                    # players who played); otherwise only that he missed their last game
-                    "sure": r.get("status") in ("injured", "suspended", "personal") or (r.get("games_missed") or 0) >= SURE_MISSED}
+        # each candidate in order, so a preview can pass over one NHL.com projects to dress (`notes`, `expected`)
+        cands = [{"id": int(p), "name": names.get(p), "maybe": out_now[(team, p)].get("report_status") == "day",  # day to day: he may still play
+                  # "will be without" needs a report or a run of missed games (eye test, 2026-10-13: five of 43 named
+                  # players who played); otherwise only that he missed their last game
+                  "sure": out_now[(team, p)].get("status") in ("injured", "suspended", "personal") or (out_now[(team, p)].get("games_missed") or 0) >= SURE_MISSED}
+                 for p in without if names.get(p)]
+        first = cands[0] if cands else {}
+        out[tid] = {"without": first.get("name"), "back": names.get(back[0]) if back else None,
+                    "maybe": first.get("maybe", False), "sure": first.get("sure", False), "cands": cands}
     return out
 
 
@@ -288,13 +292,27 @@ def _in_goal(caveat: str, goalie: str | None) -> str:
     return caveat.replace("a big night in goal", f"a big night from {goalie}").replace("a goalie who steals the show", f"{goalie} stealing the show")
 
 
-def notes(gid: int, away: str, home: str, chance: dict, fp: dict, places: dict, goalies: dict | None = None) -> dict[str, dict]:
+def _expected(lu: dict, expected: set | None) -> dict:
+    """A side's lineup news without anyone NHL.com's game-day preview projects to dress: "Boston will be without
+    Pastrňák" while he was in NHL.com's lineup and off our Out item (DET at BOS, outside notes Dec 5). The next
+    missing player takes his place, if there is one."""
+    if not expected or not lu.get("cands"):
+        return lu
+    left = [c for c in lu["cands"] if c["id"] not in expected]
+    if len(left) == len(lu["cands"]):
+        return lu
+    first = left[0] if left else {}
+    return {**lu, "without": first.get("name"), "maybe": first.get("maybe", False), "sure": first.get("sure", False), "cands": left}
+
+
+def notes(gid: int, away: str, home: str, chance: dict, fp: dict, places: dict, goalies: dict | None = None,
+          expected: set | None = None) -> dict[str, dict]:
     """The pre-game note for each team. Holds words only, never the chance itself. `goalies` gives each team's
-    projected starter by name, where we have one."""
+    projected starter by name, where we have one; `expected` holds the players NHL.com projects to dress."""
     from pipeline.export.previews import team_words
     raw_places, places = places, {t: "the " + p[3:] if p.startswith("NY ") else p for t, p in places.items()}
     out = {}
-    lineups = chance.get("lineups") or {}
+    lineups = {t: _expected(lu, expected) for t, lu in (chance.get("lineups") or {}).items()}
     nicks = {t: team_words(t, raw_places, "X")["X"] for t in (away, home)}
     for team, opp in ((home, away), (away, home)):
         p = chance["p_home"] if team == home else 1 - chance["p_home"]

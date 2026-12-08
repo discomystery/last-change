@@ -1457,7 +1457,8 @@ def _snapshot(g: dict, site: dict, places: dict, sched: list[dict], now: datetim
         print(f"stakes for {g['id']} failed: {e!r}")
     if chance:
         from pipeline.export import outlook
-        out["outlook"] = outlook.notes(g["id"], away, home, chance, fp, places, in_net)
+        from pipeline.export import stories
+        out["outlook"] = outlook.notes(g["id"], away, home, chance, fp, places, in_net, stories.expected_lineup(nhl) if nhl else None)
     try:  # the plain-English story at the top of the page; the preview stands without it
         from pipeline.export import stories
         out["story"] = stories.preview_story(g["id"], away, home, g.get("date") or g["start"][:10], places, claims, out.get("outlook"), site["lines"]["teams"], likely=likely,

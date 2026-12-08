@@ -30,6 +30,7 @@ LEAD_LASTED = 180  # seconds: a lead the other side wiped out this fast gets no 
 LATE_ALONE = 1080  # third-period second after which a goal keeps its own sentence (a late tie isn't folded into a run)
 RELATIVE = 300  # a goal this soon after the last one told is "x:xx later"
 LATE = 480  # the last eight minutes of the third read "with six minutes left" (outside notes, Oct 20: 6:22 left read "late in the third")
+TWO = " on a 5-on-3"  # two men up: more exact than "on the power play" (outside notes, Nov 29)
 HOW = {"pp": " on the power play", "sh": " shorthanded", "ps": " on a penalty shot", "dp": " on a delayed penalty"}
 DROUGHT_PP = 90  # seconds of power play inside a stretch without a shot worth "even with a power play"
 DROUGHT_TAIL = 8  # the other team's shots on goal in it worth a clause
@@ -177,7 +178,10 @@ def paragraph(gm: Game) -> list[str]:
     for sec, say in gm.fights:  # every fight, in its place among the goals (Sora's review, 2026-10-19)
         events.append((sec, 4, "fight", say))
     for d in gm.droughts:  # told where it began, after anything at that second (the shot that began it)
-        events.append((d["start"], 5, "drought", d))
+        # unless a goal came inside it: then after it ends, so the paragraph stays in time order (Jones' goal was told
+        # after a drought that ran past it, UTA at LAK, outside notes Dec 5)
+        inside = any(d["start"] < 1200 * (g["period"] - 1) + g["sec"] < d["end"] for g in gm.goals if g["period"] <= 3)
+        events.append((d["end"] if inside else d["start"], 5, "drought", d))
     events.sort(key=lambda e: (e[0], e[1]))
     stood = {(x["period"], x["sec"]): x for x in gm.reviews if x["kind"] == "stood"}
     scored_before: dict[int, int] = {}  # scorer -> goals already told
@@ -272,6 +276,23 @@ def paragraph(gm: Game) -> list[str]:
             continue
         # one scorer's two empty-net goals in a row: one sentence (Sora: Edström's two in the last three minutes)
         nxt = events[k + 1] if k + 1 < len(events) else None
+        if (nxt and nxt[2] == "goal" and goals[x]["strength"] == "en" == goals[nxt[3]]["strength"] and gm.side(goals[x]) == gm.side(goals[nxt[3]])
+                and goals[x]["p1"] != goals[nxt[3]]["p1"] and goals[x]["period"] == 3 == goals[nxt[3]]["period"]
+                and x not in gm.attach and nxt[3] not in gm.attach and x not in gm.hat3 and nxt[3] not in gm.hat3
+                and not scored_before.get(goals[x]["p1"]) and not scored_before.get(goals[nxt[3]]["p1"])):  # "his second" stays
+            # two scorers, one into the empty net after the other: one clause, not "added the empty-netter ... added an
+            # empty-net goal" (VAN at WSH, outside notes Dec 1)
+            g, h = goals[x], goals[nxt[3]]
+            left = left_(1200 - g["sec"])
+            m_, th_ = gm.score(h, gm.side(h))
+            out.append((f"{gm.name(g['p1'])} and {gm.name(h['p1'])} then added empty-net goals, the first with {left} left, and it finished {m_}-{th_}.",
+                        {"kind": "goal", "team": gm.side(h), "fixed": True, "period": 3}))
+            for q in (g["p1"], h["p1"]):
+                scored_before[q] = scored_before.get(q, 0) + 1
+            prev, prev_team = h, gm.side(h)
+            gm.broke = False
+            k += 2
+            continue
         if (nxt and nxt[2] == "goal" and goals[x]["strength"] == "en" == goals[nxt[3]]["strength"] and goals[x]["p1"] == goals[nxt[3]]["p1"]
                 and goals[x]["period"] == 3 == goals[nxt[3]]["period"]):
             g, h = goals[x], goals[nxt[3]]
@@ -390,7 +411,7 @@ def _summary(gm: Game, mine: list[int], scored_before: dict) -> str:
         pid = g["p1"]
         n = count.get(pid, 0)
         count[pid] = n + 1
-        how = HOW.get(g["strength"], "")
+        how = TWO if g.get("two") else HOW.get(g["strength"], "")
         att = gm.attach.get(i) or {}
         if att.get("pre"):
             pre = att["pre"].lstrip(", ")
@@ -595,6 +616,9 @@ def _time(gm: Game, g: dict, prev: dict | None) -> str:
     return when(g)
 
 
+TO_FORM = {"cut": "cut", "made": "make", "pulled": "pull"}  # the infinitive of a finite beat's verb
+
+
 def _who(gm: Game, pid: int, count: int) -> tuple[str, str | None]:
     """The scorer's name and, for a repeat scorer, the verb that says so ("struck again", "completed his hat trick")."""
     name = gm.name(pid)
@@ -618,7 +642,7 @@ def _one(gm: Game, i: int, prev: dict | None, prev_team: str | None, scored_befo
     t = gm.side(g)
     other = gm.away if t == gm.home else gm.home
     m, th_ = gm.score(g, t)
-    how = HOW.get(g["strength"], "")
+    how = TWO if g.get("two") else HOW.get(g["strength"], "")
     tm = _time(gm, g, prev)
     who, again = _who(gm, g["p1"], scored_before.get(g["p1"], 0))
     att = gm.attach.get(i) or {}
@@ -722,6 +746,12 @@ def _one(gm: Game, i: int, prev: dict | None, prev_team: str | None, scored_befo
         body = f"{who} {pre}{how} {tm} {inf}"
     elif again and i != 0 and g["period"] <= 3:  # "Caufield struck again 3:10 later to put the Canadiens up 2-0"
         body = f"{who} {again}{how} {tm} {inf}"
+    elif (fin[-1:].isdigit() and tm_fin.endswith(" later") and prev is not None and gm.side(prev) != t and m < th_
+          and fin.split(" ", 1)[0] in TO_FORM):
+        # a quick answer that cut the lead: "Michkov answered 55 seconds later to cut Toronto’s lead to 3-2", not
+        # "Michkov cut Toronto’s lead to 3-2, 55 seconds later" (PHI at TOR, outside notes Nov 30)
+        v, rest = fin.split(" ", 1)
+        body = f"{who} answered {tm_fin} to {TO_FORM[v]} {rest}"
     else:  # "tied it 1-1, 1:27 later": a comma keeps the score and the clock apart
         body = f"{who} {fin}{',' if fin[-1:].isdigit() and tm_fin[:1].isdigit() else ''} {tm_fin}"
     body = " ".join(body.split())

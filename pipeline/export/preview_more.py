@@ -547,6 +547,10 @@ def how_they_play(away: str, home: str, fp: dict, season: int, day: str, W, gist
         if s:
             sents.append(s + ".")
             told += 1
+        sc = scoring(t, season, day, W)
+        if sc and t in opposite:  # a club's own goals-a-game figure stays with its own list, before the other club's "by
+            sents.append(sc)  # contrast" half ("The Blackhawks, by contrast, ... Minnesota has allowed ...", outside notes Nov 29)
+            sc = None
         if t in opposite:  # "The Islanders, by contrast, spread the ice time through the lineup."
             o_t, (_, k, b) = opposite[t]
             w = HABITS[k][0 if side(b) else 1]
@@ -569,7 +573,6 @@ def how_they_play(away: str, home: str, fp: dict, season: int, day: str, W, gist
                 ln, link = "that could " + ln.split(" could ", 1)[1], ", and "
             words += rank_tag(k, b, tips, words)
             sents.append(f"{cap(W.the(t)) if t in opposite else 'They'} also {words}{link}{ln}")
-        sc = scoring(t, season, day, W)
         if sc:
             sents.append(sc)
     said = " ".join(sents)
