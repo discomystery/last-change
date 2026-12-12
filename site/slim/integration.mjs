@@ -18,6 +18,7 @@
 //    pipeline keeps them on the data branch. Files the browser fetches stay: see SERVED_ONLY_INDEX and BUILD_ONLY.
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,6 +48,22 @@ function* walk(dir, skip = new Set()) {
     else yield p;
   }
 }
+
+// Each page's <main> ships packed (raw deflate, base64) and is unpacked on the spot by lcU() (src/scripts/unpack.js)
+// while the page is parsed. Pages are counted uncompressed against GitHub Pages' 1 GB limit, and a page's text packs to
+// about a fifth of its size, so this is most of what keeps the site under it. Visitors without JavaScript get a note.
+const MIN_PACK = 4000;
+const pack = (html) => {
+  const body = html.indexOf('<body');
+  const m = body < 0 ? null : /<main\b[^>]*>/.exec(html.slice(body));
+  const b = html.lastIndexOf('</main>');
+  if (!m || b < 0) return html;
+  const open = body + m.index + m[0].length;
+  const inner = Buffer.from(html.slice(open, b), 'utf8');
+  if (inner.length < MIN_PACK) return html;
+  const z = deflateRawSync(inner, { level: 9 }).toString('base64');
+  return `${html.slice(0, open)}<noscript><p class="note">This page needs JavaScript turned on.</p></noscript><template data-z="${z}" data-n="${inner.length}"></template><script>lcU()</script>${html.slice(b)}`;
+};
 
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 // Counts how many pages carry each text, keyed by a digest so the build never holds every page's unique blocks (a
@@ -103,11 +120,16 @@ export default function slim() {
         for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(CID)) cids.add(m[1]);
         const short = new Map([...cids].sort().map((c, i) => [c, i.toString(36)]));
         const rename = (text) => text.replace(CID, (_, c) => `data-s-${short.get(c)}`);
+        const prepared = new Map();
+        const prep = (f) => {
+          if (!prepared.has(f)) { const t = rename(readFileSync(f, 'utf8')); prepared.set(f, f.endsWith('.html') ? pack(t) : t); }
+          return prepared.get(f);
+        };
         const seen = tally(MIN_PAGES);
         const svgPages = tally(MIN_SVG_PAGES);
         for (const f of pages) {
           const once = new Set();
-          const text = rename(readFileSync(f, 'utf8'));
+          const text = prep(f);
           for (const m of text.matchAll(BLOCK)) {
             if (m[2].length < MIN_BYTES || once.has(m[0])) continue;
             once.add(m[0]);
@@ -133,7 +155,7 @@ export default function slim() {
         const tipPages = tally(MIN_TIP_PAGES);
         for (const f of pages) {
           const once = new Set();
-          outside(readFileSync(f, 'utf8'), (part) => { for (const m of part.matchAll(TIP)) once.add(m[1]); return part; });
+          outside(prep(f), (part) => { for (const m of part.matchAll(TIP)) once.add(m[1]); return part; });
           for (const t of once) tipPages.add(t);
         }
         const tips = tipPages.kept().filter(([t]) => unescape(t).length >= MIN_TIP_CHARS)
@@ -173,7 +195,8 @@ export default function slim() {
 
         for (const f of files) {
           const text = readFileSync(f, 'utf8');
-          let next = rename(text);
+          let next = prep(f);
+          prepared.delete(f);
           if (f.endsWith('.html')) next = shortTips(shareDrawings(next.replace(BLOCK, (b) => shared.get(b) ?? b)));
           before += Buffer.byteLength(text); after += Buffer.byteLength(next);
           if (next !== text) writeFileSync(f, next);

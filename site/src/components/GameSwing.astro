@@ -3,10 +3,10 @@
 // highlighted on request. Data: scores/{game_id}.json, written by pipeline/export/game_scores.py from finished games.
 import Section from './Section.astro';
 import PLink from './PLink.astro';
-import Pips from './Pips.astro';
 import { clock, signed } from '../lib/format';
 import { jobsFor, scoresFor } from '../lib/gameFiles';
 import { isPale, matchupDark } from '../lib/teams';
+import { playerHref } from '../lib/playerLinks';
 
 type Row = { id: number; name: string; team: string; pos: string; score: number; pct: number | null; parts: { sheet?: number; play?: number; special?: number; usage?: number; net?: number }; st?: { pp_gf?: number; pp_ga?: number; pk_gf?: number; pk_ga?: number }; f?: Facts };
 // What went into each part (game_scores.facts): penalties drawn and taken, faceoffs, own shots, 5-on-5 goals with him on,
@@ -133,6 +133,17 @@ const detail = order.flatMap((t) => (d?.players ?? []).filter((r) => r.team === 
     return [p.key, one(p.v), pos(p.v), [...tb.rows, ...(tb.grid?.rows ?? [])], tb.grid?.cols ?? 0, `${rank(r, p.key)}.`];
   }),
 })));
+// The rows themselves are drawn by the browser from this compact list (the script below), which keeps about 50 KB of
+// repeated row markup out of every post-game page. Per row: id, name, his page (or 0), line tags, first tag, tag text,
+// sort key, number, report-card pill (or 0), bar pieces [part, left, width, shade, loss], percentile and its tooltip.
+const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
+  const of = new Map<number, string>();
+  units(t).forEach((u) => u.ids.forEach((i) => of.set(i, of.has(i) ? `${of.get(i)} ${u.key}` : u.key)));
+  return [t, { side: side(t), pale: pale(t), rows: d!.players.filter((r) => r.team === t).map((r) => [
+    r.id, r.name, playerHref(r.id) ?? 0, of.get(r.id) ?? (r.pos === 'G' ? 'G' : ''), of.get(r.id)?.split(' ')[0] ?? '',
+    of.get(r.id)?.replace(' ', '/') ?? (r.pos === 'G' ? 'G' : ''), r.score.toFixed(3), one(r.score), pills.get(r.id) ?? 0,
+    layout(r).map((p) => [p.key, +p.l.toFixed(1), +p.w.toFixed(1), p.mix, p.v < 0 ? 1 : 0]), r.pct ?? null, r.pct != null ? tip(r) : 0, peer[r.pos] ?? 'forwards']) }];
+}));
 ---
 {d && d.players.length > 0 && (
   <Section id="swing" title="Swing" placeholder={false} share="swing"
@@ -175,25 +186,7 @@ const detail = order.flatMap((t) => (d?.players ?? []).filter((r) => r.team === 
         <div class:list={['sw-team card', `t-${side(t)}`, { pale: pale(t) }]} data-team={t}>
           {us.map((u) => <p class="sw-unit" data-t={t} data-unit={u.key} hidden><strong><span class="sw-ut">{place(t)} </span>{u.key}</strong> {clock(u.sec)} together at 5-on-5 tonight, chances {u.xgf.toFixed(1)}–{u.xga.toFixed(1)} with them on.</p>)}
           <p class="sw-key" aria-hidden="true">{PARTS.map((p) => <span><i style={`--mix:${p.mix}%`}></i>{p.label}</span>)}</p>
-          <ol class="sw-rows">
-            {mine.map((r, i) => (
-              <li class:list={['sw-item', `t-${side(t)}`, { pale: pale(t) }]} data-t={t} data-s={r.score.toFixed(3)} data-unit={of.get(r.id) ?? (r.pos === 'G' ? 'G' : '')} style={`--i:${Math.min(i, 20)}`}>
-                <div class="sw-row" role="button" tabindex="0" aria-expanded="false">
-                  <span class="sw-name"><PLink id={r.id} name={r.name} /><span class="sw-tag" data-key={of.get(r.id)?.split(' ')[0] ?? ''}>{of.get(r.id)?.replace(' ', '/') ?? (r.pos === 'G' ? 'G' : '')}</span></span>
-                  <span class="sw-foot">Swing tonight</span>
-                  <span class="sw-bar" aria-hidden="true" style={`--z:${zero.toFixed(1)}%`}>
-                    <span class="sw-zero" style={`left:${zero.toFixed(1)}%`}></span>
-                    {layout(r).map((p) => <span class:list={['sw-piece', { neg: p.v < 0 }]} data-part={p.key} style={`left:${p.l.toFixed(1)}%;width:${p.w.toFixed(1)}%;--mix:${p.mix}%`}></span>)}
-                  </span>
-                  <strong class="sw-n">{one(r.score)}</strong>
-                  {pills.get(r.id) ? <span class={`sw-pill ${pillClass[pills.get(r.id)!]}`}>{pillWord[pills.get(r.id)!]}</span> : <span></span>}
-                </div>
-                <div class="sw-det" hidden>
-                  {r.pct != null && <p class="sw-dp"><Pips pct={r.pct} tip={tip(r)} /> Better than {r.pct}% of nights by {peer[r.pos] ?? 'forwards'} last season.</p>}
-                </div>
-              </li>
-            ))}
-          </ol>
+          <ol class="sw-rows" data-rows={t}></ol>
         </div>
       );
     })}
@@ -202,9 +195,32 @@ const detail = order.flatMap((t) => (d?.players ?? []).filter((r) => r.team === 
 )}
 
 <script type="application/json" id="sw-dist" set:html={JSON.stringify({ m: SM, ...dist })}></script>
+<script type="application/json" id="sw-rows" set:html={JSON.stringify({ z: zero.toFixed(1), words: pillWord, cls: pillClass, teams: rowData }).replace(/</g, '\\u003c')}></script>
 <script type="application/json" id="sw-parts" set:html={JSON.stringify(detail).replace(/</g, '\\u003c')}></script>
 
 <script is:inline>
+  (() => {
+    // Draw the rows from the compact list, with the scoped-style marker the page's own markup carries.
+    const R = JSON.parse(document.getElementById('sw-rows')?.textContent || '{}');
+    const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    document.querySelectorAll('.sw-rows[data-rows]').forEach((ol) => {
+      const T = R.teams?.[ol.dataset.rows];
+      if (!T) return;
+      const cid = [...ol.attributes].find((a) => /^data-(s-|astro-cid-)/.test(a.name));
+      const c = cid ? ` ${cid.name}` : '';
+      const t = esc(ol.dataset.rows), pale = T.pale ? ' pale' : '';
+      ol.innerHTML = T.rows.map(([id, name, href, unit, key, tag, s, v, pill, pcs, pct, tip, peer], i) => {
+        const link = href ? `<a class="plink" href="${esc(href)}">${esc(name)}</a>` : `<span>${esc(name)}</span>`;
+        const bar = pcs.map(([k, l, w, mix, neg]) => `<span class="sw-piece${neg ? ' neg' : ''}" data-part="${k}" style="left:${l}%;width:${w}%;--mix:${mix}%"${c}></span>`).join('');
+        const pips = pct == null ? '' : `<p class="sw-dp"${c}><span class="pips" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" tabindex="0">${[1, 2, 3, 4, 5].map((n) => `<i${n <= Math.max(1, Math.min(5, Math.ceil(pct / 20))) ? ' class="on"' : ''}></i>`).join('')}</span> Better than ${pct}% of nights by ${peer} last season.</p>`;
+        return `<li class="sw-item t-${T.side}${pale}" data-t="${t}" data-s="${s}" data-unit="${esc(unit)}" style="--i:${Math.min(i, 20)}"${c}>`
+          + `<div class="sw-row" role="button" tabindex="0" aria-expanded="false"${c}><span class="sw-name"${c}>${link}<span class="sw-tag" data-key="${esc(key)}"${c}>${esc(tag)}</span></span>`
+          + `<span class="sw-foot"${c}>Swing tonight</span><span class="sw-bar" aria-hidden="true" style="--z:${R.z}%"${c}><span class="sw-zero" style="left:${R.z}%"${c}></span>${bar}</span>`
+          + `<strong class="sw-n"${c}>${esc(v)}</strong>${pill ? `<span class="sw-pill ${R.cls[pill]}"${c}>${R.words[pill]}</span>` : `<span${c}></span>`}</div>`
+          + `<div class="sw-det" hidden${c}>${pips}</div></li>`;
+      }).join('');
+    });
+  })();
   // "Show [both teams together | team] highlighting [line]": opens on every player of both teams in one ranked list,
   // each bar in his own team's colour (Sora, 2026-10-29). Picking one team shows its card and the line menu; picking a
   // line or pair fades everyone else and names how long the group played together. Pointing at a line tag does the

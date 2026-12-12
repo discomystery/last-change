@@ -67,7 +67,9 @@ const final = Math.round(beats[beats.length - 1].end);
   (() => {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const STEP = 2600;  // how long each note stays up while playing
+    // Only this component's own cards (another component also uses .cs), and each one once.
     document.querySelectorAll('.cs:not([data-ready])').forEach((cs) => {
+      if (!cs.querySelector('.cs-play')) return;
       cs.dataset.ready = '1';
       const story = cs.querySelector('.cs-story'), list = cs.querySelector('.cs-list'), btn = cs.querySelector('.cs-toggle');
       const val = cs.querySelector('.cs-val'), fill = cs.querySelector('.cs-fill'), needle = cs.querySelector('.cs-needle'), ghost = cs.querySelector('.cs-ghost');
