@@ -28,7 +28,7 @@ const share = (f: number, a: number) => (f + a > 0 ? (100 * f) / (f + a) : 50);
 const kindWord = (l: string) => (l[0] === 'L' ? 'line' : 'pair');
 const pointText = (r: { ids: number[]; names: string[]; pts: [number, number][]; night?: [number, number][] }) =>
   r.ids.map((p, i) => [p, r.names[i], r.pts[i], r.night?.[i] ?? r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
-const pt = (g: number, a: number) => [g && `${g} G`, a && `${a} A`].filter(Boolean).join(' ');
+const pt = (g: number, a: number) => [g && `${g}G`, a && `${a}A`].filter(Boolean).join(' ');
 // Points are only the ones earned with this group on the ice at 5-on-5; the tip gives his whole night (KJ, 2026-12-12).
 const nightTip = (n: string, [g, a]: readonly [number, number], [ng, na]: readonly [number, number]) =>
   g === ng && a === na ? `${n}’s ${pt(g, a)} all came with this group on the ice at 5-on-5.`
@@ -82,7 +82,7 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                       <td class="lcx-x"><span class="lcx-xn">{r.xgf.toFixed(2)}–{r.xga.toFixed(2)}</span>
                         <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this ${kindWord(r.label)} was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                       <td class:list={['lcx-gl', { up: r.gf > r.ga, down: r.ga > r.gf }]}>{r.gf}–{r.ga}</td>
-                      <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt]) => <span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span>) : <span class="lcx-none">–</span>}</td>
+                      <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>) : <span class="lcx-none">–</span>}</td>
                     </tr>
                   );
                 })}
@@ -117,7 +117,7 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                           <td class="lcx-x"><span class="lcx-xn">{o.xgf.toFixed(2)}–{o.xga.toFixed(2)}</span>
                             <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this group was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                           <td class:list={['lcx-gl', { up: o.gf > o.ga, down: o.ga > o.gf }]}>{o.gf}–{o.ga}</td>
-                          <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt]) => <span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span>) : <span class="lcx-none">–</span>}</td>
+                          <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>) : <span class="lcx-none">–</span>}</td>
                         </tr>
                       );
                     })}
@@ -173,9 +173,9 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
   .lcx-bar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); opacity: 0.7; }
   .lcx-gl.up { font-weight: 700; color: var(--ink); }
   .lcx-gl.down { color: var(--ink-3); }
-  .lcx-pts { text-align: left !important; white-space: normal !important; font-size: 13px; color: var(--ink-2); min-width: 9em; }
+  .lcx-pts { text-align: left !important; white-space: normal !important; font-size: 13px; color: var(--ink-2); min-width: 13em; }
   .lcx-t thead th.lcx-pth, .lcx-t tr.lcx-gh th.lcx-pth { text-align: left; }
-  .lcx-pts > span { display: block; white-space: nowrap; }
+  .lcx-pts > span { white-space: nowrap; }
   .lcx-pt { cursor: help; }
   .lcx-none { color: var(--ink-3); }
   .lcx-t tr.thin > * { opacity: 0.5; }
