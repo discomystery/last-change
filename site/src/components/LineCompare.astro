@@ -13,7 +13,8 @@ import PLink from './PLink.astro';
 type Row = { label: string; names: string[]; ids: number[]; pts: [number, number][]; sec: number; together: number;
   cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
 type Team = { sec: number; cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
-type Side = { abbr: string; rows: Row[]; team: Team; settled: number; takeaway: string | null };
+type Other = Team & { kind: 'F' | 'D'; names: string[]; ids: number[]; pts: [number, number][]; near: string | null };
+type Side = { abbr: string; rows: Row[]; others?: Other[]; team: Team; settled: number; takeaway: string | null };
 type File = { game_id: number; away: string; home: string; thin: number; sides: Record<string, Side> };
 
 interface Props { id: number; place: (a: string) => string; side: (a: string) => 'away' | 'home' }
@@ -25,7 +26,7 @@ const poss = (p: string) => (p.endsWith('s') ? `${p}’` : `${p}’s`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const share = (f: number, a: number) => (f + a > 0 ? (100 * f) / (f + a) : 50);
 const kindWord = (l: string) => (l[0] === 'L' ? 'line' : 'pair');
-const pointText = (r: Row) => r.ids.map((p, i) => [p, r.names[i], r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
+const pointText = (r: { ids: number[]; names: string[]; pts: [number, number][] }) => r.ids.map((p, i) => [p, r.names[i], r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
 const pt = (g: number, a: number) => [g && `${g} G`, a && `${a} A`].filter(Boolean).join(' ');
 const sides = lc ? (['1', '0'] as const).map((h) => lc.sides[h]) : [];
 const thinMin = lc ? Math.round(lc.thin / 60) : 5;
@@ -88,6 +89,37 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                 <td class="lcx-gl">{t.gf}–{t.ga}</td><td class="lcx-pts"></td></tr>
             </tbody>
           </table>
+          {(s.others?.length ?? 0) > 0 && (
+            <details class="fold lcx-fold">
+              <summary><span class="closed">Show other trios and pairs</span><span class="opened">Hide other trios and pairs</span></summary>
+              <p class="note lcx-onote">Every other group that was on the ice together at 5-on-5 for a minute or more, busiest first. These count only the time all of them were on at once.</p>
+              <table class="stbl lcx-t">
+                <caption class="stsr">Other {label(s)} trios and pairs at 5-on-5</caption>
+                {([['F', 'Other forward trios'], ['D', 'Other defense pairs']] as const).filter(([k]) => s.others!.some((o) => o.kind === k)).map(([k, head]) => (
+                  <tbody class="lcx-g">
+                    <tr class="lcx-gh"><th scope="colgroup" class="mini-h">{head}</th><th scope="col">5-on-5</th><th scope="col" class="lcx-wide">Attempts</th><th scope="col" class="lcx-wide">On goal</th><th scope="col" class="lcx-xh">Chances</th><th scope="col">Goals</th><th scope="col" class="lcx-pth">Points</th></tr>
+                    {s.others!.filter((o) => o.kind === k).map((o) => {
+                      const p = share(o.xgf, o.xga);
+                      const pts = pointText(o);
+                      return (
+                        <tr class="thin-ok">
+                          <th scope="row">{o.near && <span class="lcx-near term" tabindex="0" data-tip={`Two of the ${o.near} forwards with someone else in the third spot`}>{o.near} mix</span>}<span class="lcx-names">{o.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={o.names[j]} /></>)}</span>
+                            <span class="lcx-phone"><span>{o.cf}–{o.ca} attempts</span> · <span>{o.sf}–{o.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, [g, a]], j) => <>{j > 0 && ', '}{n} {pt(g, a)}</>)}</span>}</th>
+                          <td>{clock(o.sec)}</td>
+                          <td class="lcx-wide">{o.cf}–{o.ca}</td>
+                          <td class="lcx-wide">{o.sf}–{o.sa}</td>
+                          <td class="lcx-x"><span class="lcx-xn">{o.xgf.toFixed(2)}–{o.xga.toFixed(2)}</span>
+                            <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this group was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
+                          <td class:list={['lcx-gl', { up: o.gf > o.ga, down: o.ga > o.gf }]}>{o.gf}–{o.ga}</td>
+                          <td class="lcx-pts">{pts.length ? pts.map(([pid, n, [g, a]]) => <span><PLink id={pid} name={n} /> {pt(g, a)}</span>) : <span class="lcx-none">–</span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                ))}
+              </table>
+            </details>
+          )}
           {s.settled < 0.5 && <p class="note lcx-fluid">{cap(poss(place(s.abbr)))} lines kept changing tonight: a line’s three forwards were all on together for only {Math.round(100 * s.settled)}% of its time, so each line’s numbers include shifts with someone else in one spot.</p>}
         </div>
       );
@@ -144,6 +176,9 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
   .lcx-team th { font-weight: 600 !important; color: var(--ink-2); }
   .lcx-team td { color: var(--ink-2); }
   .lcx-fluid { margin: 10px 0 0; }
+  .lcx-fold { margin-top: 16px; }
+  .lcx-onote { margin: 4px 0 0; }
+  .lcx-near { font: 600 12px var(--ui); color: var(--ink-3); margin-right: 8px; white-space: nowrap; }
   @media (max-width: 899px) {
     .lcx-wide { display: none; }
     .lcx-phone { display: block; font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin-top: 2px; }

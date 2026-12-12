@@ -21,12 +21,15 @@ from pipeline.config import CURRENT_SEASON, REGULAR, SITE_DATA, TABLES
 from pipeline.export import pending
 from pipeline.export.grammar import and_list
 from pipeline.export.matchups import short_names
+from pipeline.metrics import line_order
 from pipeline.metrics import units as U
 
 OUT = SITE_DATA / "linecomp"
 ATTEMPTS = ["shot-on-goal", "missed-shot", "blocked-shot", "goal"]
 ON_GOAL = {"shot-on-goal", "goal"}
 THIN = 300        # under 5:00 at 5-on-5: too little time to read much into a group's numbers
+OTHER_SEC = 60    # other trios and pairs (not one of tonight's lines or pairs) listed from 1:00 together
+OTHER_MAX = 10    # at most this many of each kind
 SETTLED = 0.5     # a line counts as settled when all three of its forwards were on together for half its time
 
 
@@ -39,10 +42,14 @@ def _tally(gid: int, stints: pl.DataFrame, shots: pl.DataFrame, sets: dict[int, 
         f = [p for p in on if pos.get(p) in ("C", "L", "R")]
         d = [p for p in on if pos.get(p) == "D"]
         out = ["team"]
-        if len(f) == 3 and (lab := U.label_of(sets[ids[h]], f, "L")):
-            out.append(lab)
-        if len(d) == 2 and (lab := U.label_of(sets[ids[h]], d, "P")):
-            out.append(lab)
+        if len(f) == 3:
+            out.append(("F", tuple(sorted(f))))  # the exact trio, for the "other combinations" fold
+            if lab := U.label_of(sets[ids[h]], f, "L"):
+                out.append(lab)
+        if len(d) == 2:
+            out.append(("D", tuple(sorted(d))))
+            if lab := U.label_of(sets[ids[h]], d, "P"):
+                out.append(lab)
         return out
 
     st = stints.filter((pl.col("game_id") == gid) & (pl.col("n_home") == 5) & (pl.col("n_away") == 5)
@@ -123,10 +130,25 @@ def game(gid: int, g: dict, season: int, gu: pl.DataFrame, stints: pl.DataFrame,
             r["together"] = round(T.get((h, lab, "together"), 0.0))
             out.append({"label": lab, "names": [short.get(p, str(p)) for p in ps], "ids": ps,
                         "pts": [list(pts.get(p, (0, 0))) for p in ps], **r})
+        # Every other exact trio and pair that played together, busiest first (KJ, 2026-12-11: "lesser used lines too").
+        main = {frozenset(ps) for ps in members[h].values()}
+        others = []
+        for kind in ("F", "D"):
+            combos = [k[1] for k in T if k[0] == h and isinstance(k[1], tuple) and k[1][0] == kind and k[2] == "sec"]
+            combos = [c for c in combos if frozenset(c[1]) not in main and T[(h, c, "sec")] >= OTHER_SEC]
+            combos.sort(key=lambda c: -T[(h, c, "sec")])
+            for c in combos[:OTHER_MAX]:
+                ps = list(c[1])
+                if kind == "F":
+                    ps = [int(p) for p in line_order.order(season, ids[h], ps, g.get("date"))]
+                # a trio with two of a line's forwards is that line with someone else in one spot
+                lines_of = [lab for lab, m in members[h].items() if kind == "F" and lab[0] == "L" and len(set(m) & set(ps)) >= 2]
+                others.append({"kind": kind, "names": [short.get(p, str(p)) for p in ps], "ids": ps,
+                               "pts": [list(pts.get(p, (0, 0))) for p in ps], "near": lines_of[0] if lines_of else None, **_row(T, h, c)})
         team = _row(T, h, "team")
         f_sec = sum(r["sec"] for r in out if r["label"][0] == "L")
         settled = sum(r["together"] for r in out if r["label"][0] == "L") / f_sec if f_sec else 0.0
-        sides[str(h)] = {"abbr": abbr[h], "rows": out, "team": team, "settled": round(settled, 2),
+        sides[str(h)] = {"abbr": abbr[h], "rows": out, "others": others, "team": team, "settled": round(settled, 2),
                          "takeaway": _takeaway(out, place.get(abbr[h], abbr[h]))}
     return {"game_id": gid, "away": abbr[0], "home": abbr[1], "thin": THIN, "sides": sides}
 
