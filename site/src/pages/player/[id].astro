@@ -6,6 +6,7 @@ import { playerOg } from '../../lib/og';
 import Section from '../../components/Section.astro';
 import Portrait from '../../components/Portrait.astro';
 import AreaMap from '../../components/AreaMap.astro';
+import { sx, sy } from '../../lib/areaShapes';
 import AreaShapes from '../../components/AreaShapes.astro';
 import { AREA_NAME } from '../../lib/areaShapes';
 import SectionNav from '../../components/SectionNav.astro';
@@ -407,6 +408,7 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
           <div class="pick"><span>Show</span>
             <select class="map-pick" aria-label="Map view"><option value="areas">where his shots come from</option><option value="dots">every shot, goals in black</option><option value="cmp">compared with a typical {s.group === 'D' ? 'defenseman' : 'forward'}</option></select>
           </div>
+          <script type="application/json" id="pshots" set:html={JSON.stringify(s.shots.filter((x) => x[0] >= 25).map(([x, y, xg, goal, cur]) => [+sx(y).toFixed(1), +sy(x).toFixed(1), +(0.7 + Math.sqrt(xg / 1000) * 3.6).toFixed(2), goal === 1 ? 1 : 0, cur === 0 ? 1 : 0]))}></script>
           <div class="st2">
             <div class="card">
               {modes.map(([m, mw]) => {
@@ -414,7 +416,7 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
                 const shade = shadeBy(a.areas);
                 return (
                   <div class={`gmode m-${m}`}>
-                    <AreaMap id={`am-${m}`} cls="v-std" areas={a.areas} shots={s.shots}
+                    <AreaMap id={`am-${m}`} cls="v-std" areas={a.areas} shotsRef="pshots"
                       tip={(k, x) => x ? `${areaName[k]}: ${x.shots} ${x.shots === 1 ? 'shot' : 'shots'}, ${x.goals} ${x.goals === 1 ? 'goal' : 'goals'}. ${Math.round(x.share)}% of his shots come from here; the average ${s.group === 'D' ? 'defenseman' : 'forward'} takes ${Math.round(x.avg)}% from here.` : areaName[k]}
                       label={(x) => String(x.shots)} shade={shade} />
                     <p class="n mapcap v-std">{a.n} shots on goal or wide, {mw}, from his point of view. {a.areas.outside.shots > 0 && `${a.areas.outside.shots} more from outside the zone.`} Empty nets left out.</p>

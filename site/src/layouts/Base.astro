@@ -8,6 +8,7 @@ import type { OgCard } from '../lib/og';
 import { createHash } from 'node:crypto';
 import { OG_REV } from '../lib/og';
 import { ADJ_KIND } from '../lib/adjust';
+import unpackJs from '../scripts/unpack.js?raw';
 type Section = 'home' | 'games' | 'teams' | 'players' | 'record' | 'methods';
 // gameStart: on a page about one upcoming game, its puck drop (ISO), so the page's "tonight" follows the visitor's day.
 interface Props { title: string; description?: string; section?: Section; og?: OgCard; gameStart?: string }
@@ -61,6 +62,7 @@ const teamInfo = Object.fromEntries(teamList.map((t) => [t.abbr, { c: teamPaint(
     <title>{title === SITE_NAME ? title : `${title} · ${SITE_NAME}`}</title>
     <meta name="description" content={description} />
     <meta name="robots" content="noindex" />
+    <script is:inline set:html={unpackJs}></script>
     <script is:inline>
       // The site's day turns over at 3 AM, not midnight (Sora, 2026-10-16): someone checking late at night still wants
       // that evening's games, so until 3 AM in the visitor's own time zone "today" is the day before. lcDay() gives that

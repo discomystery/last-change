@@ -14,8 +14,11 @@ interface Props {
   // A two-way map (against a typical player): each area leans 'more' (team color) or 'less' (pale blue), shade = how far.
   tone?: (a: AreaStat) => 'more' | 'less';
   cls?: string;
+  // Draw the shot dots in the browser from a JSON list the page carries once (<script type="application/json" id={shotsRef}>),
+  // instead of writing every dot into each map: a player page has the same few hundred dots in two maps.
+  shotsRef?: string;
 }
-const { id, areas, shots = [], tip, label, shade, tone, cls } = Astro.props;
+const { id, areas, shots = [], tip, label, shade, tone, cls, shotsRef } = Astro.props;
 const blank = { shots: 0, goals: 0, share: 0, avg: 0 };
 import { sx, sy, AREA_KEYS, shapeId, areaCentre } from '../lib/areaShapes';
 const centre = areaCentre;
@@ -27,7 +30,7 @@ const board = 'M0 75 V26 A26 26 0 0 1 26 0 H59 A26 26 0 0 1 85 26 V75';
     <path class="rk-board" d={board} />
     <g clip-path={`url(#${id}-clip)`} class="am-areas">
       {AREA_KEYS.map((k, i) => (
-        <g class:list={['am-area', tone && tone(areas[k] ?? blank)]} data-i={i} data-tip={tip(k, areas[k])} tabindex="0" style={`--s:${shade(areas[k] ?? blank)}`}>
+        <g class:list={['am-area', tone && tone(areas[k] ?? blank)]} data-i={i} data-tip={tip(k, areas[k])} tabindex="0" style={`--s:${+shade(areas[k] ?? blank).toFixed(3)}`}>
           <use href={`#${shapeId(k)}`} />
         </g>
       ))}
@@ -40,9 +43,9 @@ const board = 'M0 75 V26 A26 26 0 0 1 26 0 H59 A26 26 0 0 1 85 26 V75';
     <g class="am-labels">
       {AREA_KEYS.map((k, i) => { const [x, y] = centre(k); const a = areas[k]; return a && (tone ? a.ratio != null : a.shots > 0) && <text data-i={i} x={+x.toFixed(1)} y={+(y + 1.3).toFixed(1)} class:list={{ dark: shade(a) > 0.55 && (!tone || tone(a) === 'more') }}>{label(a)}</text>; })}
     </g>
-    <g class="am-shots">
+    {shotsRef ? <g class="am-shots" data-ref={shotsRef}></g> : <g class="am-shots">
       {shots.filter((s) => s[0] >= 25).map(([x, y, xg, goal, cur]) => <circle class:list={['ps', { goal: goal === 1, old: cur === 0 }]} cx={sx(y)} cy={sy(x)} r={+(0.7 + Math.sqrt(xg / 1000) * 3.6).toFixed(2)} />)}
-    </g>
+    </g>}
     {/* SVG has no z-index, so the hover outline is a copy of each area drawn above everything else. */}
     <g class="am-rings" clip-path={`url(#${id}-clip)`}>
       {AREA_KEYS.map((k) => <use href={`#${shapeId(k)}`} />)}
@@ -56,6 +59,19 @@ const board = 'M0 75 V26 A26 26 0 0 1 26 0 H59 A26 26 0 0 1 85 26 V75';
   // One copy of this runs per map on the page, so the setup is guarded to happen once.
   if (!window.lcAreaHeat) {
     window.lcAreaHeat = true;
+    // Shot dots from the page's one list: [cx, cy, r, goal, old] each, already placed in map units.
+    const dots = () => document.querySelectorAll('.am-shots[data-ref]').forEach((g) => {
+      const list = JSON.parse(document.getElementById(g.dataset.ref)?.textContent || '[]');
+      const ns = 'http://www.w3.org/2000/svg';
+      for (const [cx, cy, r, goal, old] of list) {
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('class', `ps${goal ? ' goal' : ''}${old ? ' old' : ''}`);
+        c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r);
+        g.append(c);
+      }
+      g.removeAttribute('data-ref');
+    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', dots); else dots();
     const start = () => {
       if (!document.documentElement.classList.contains('motion') || !('IntersectionObserver' in window)) return;
       const ease = (k) => 1 - Math.pow(1 - k, 3);
