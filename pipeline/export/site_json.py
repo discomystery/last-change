@@ -61,6 +61,8 @@ def run(season: int) -> dict:
     power_plays.run(season)  # post-game "Power plays": every power play and each unit's shots, chances and goals
     from pipeline.export import matchups
     matchups.run(season)  # post-game "who played against whom": line-against-line time (reads the recaps' exits)
+    from pipeline.export import line_compare
+    line_compare.run(season)  # post-game "Line by line": each line and pair's 5-on-5 time, shots, chances, goals, points
     from pipeline.export import stories
     stories.run_recaps(season)  # last: the plain-English story reads the recap, report cards and Swing
     from pipeline.export import track
