@@ -1,0 +1,159 @@
+---
+// Post-game "Line by line" (KJ, 2026-12-11, after CAR 3-2 NYI in overtime: compare how each line did tonight). A card
+// inside Game flow, after Power plays and before the matchups fold, read from linecomp/{id}.json
+// (pipeline/export/line_compare.py) at build time. One table per team, chosen with "Show [team] lines and pairs": each
+// line and pair's 5-on-5 time, shot attempts, shots on goal, expected goals as a split bar (the team's share of the
+// chances, in the two clubs' colours, with a tick at even), goals and the players' points. Groups with under five
+// minutes are faded. Lines numbered as in Swing, the flow chart and the matchups fold.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+import PLink from './PLink.astro';
+
+type Row = { label: string; names: string[]; ids: number[]; pts: [number, number][]; sec: number; together: number;
+  cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
+type Team = { sec: number; cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
+type Side = { abbr: string; rows: Row[]; team: Team; settled: number; takeaway: string | null };
+type File = { game_id: number; away: string; home: string; thin: number; sides: Record<string, Side> };
+
+interface Props { id: number; place: (a: string) => string; side: (a: string) => 'away' | 'home' }
+const { id, place, side } = Astro.props;
+const path = resolve(process.cwd(), 'public/data/linecomp', `${id}.json`);
+const lc: File | null = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+const clock = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+const poss = (p: string) => (p.endsWith('s') ? `${p}’` : `${p}’s`);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const share = (f: number, a: number) => (f + a > 0 ? (100 * f) / (f + a) : 50);
+const kindWord = (l: string) => (l[0] === 'L' ? 'line' : 'pair');
+const pointText = (r: Row) => r.ids.map((p, i) => [p, r.names[i], r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
+const pt = (g: number, a: number) => [g && `${g} G`, a && `${a} A`].filter(Boolean).join(' ');
+const sides = lc ? (['1', '0'] as const).map((h) => lc.sides[h]) : [];
+const thinMin = lc ? Math.round(lc.thin / 60) : 5;
+const label = (s: Side) => cap(poss(place(s.abbr)));
+const togetherTip = (r: Row) => r.label[0] === 'L'
+  ? `${clock(r.sec)} at 5-on-5 with at least two of these three forwards on the ice; all three together for ${clock(r.together)}.`
+  : `${clock(r.sec)} at 5-on-5 with at least one of these two on the ice; both together for ${clock(r.together)}.`;
+---
+{lc && (
+  <div class="card lcx" id="lcx">
+    <h3 class="h">Line by line</h3>
+    <div class="pick lcx-pick">
+      <span>Show</span>
+      <select id="lcx-team" aria-label="Team">{sides.map((s, i) => <option value={s.abbr} selected={i === 0}>{label(s)}</option>)}</select>
+      <span>lines and pairs</span>
+    </div>
+    {sides.map((s, i) => {
+      const opp = s.abbr === lc.away ? lc.home : lc.away;
+      const me = `t-${side(s.abbr)}`, them = `t-${side(opp)}`;
+      const groups = [['L', 'Forward lines'], ['P', 'Defense pairs']] as const;
+      const t = s.team;
+      return (
+        <div class={`lcx-block ${me}`} data-team={s.abbr} hidden={i !== 0}>
+          {s.takeaway && <p class="lcx-take">{s.takeaway}</p>}
+          <table class="stbl lcx-t">
+            <caption class="stsr">{label(s)} lines and pairs at 5-on-5</caption>
+            {groups.map(([k, head]) => (
+              <tbody class="lcx-g">
+                <tr class="lcx-gh"><th scope="colgroup" class="mini-h">{head}</th>
+                  <th scope="col"><span class="term" tabindex="0" data-tip="Time at 5-on-5 with both goalies in">5-on-5</span></th>
+                  <th scope="col" class="lcx-wide"><span class="term" tabindex="0" data-tip="Every shot attempt while the group was on, for and against: on goal, wide and blocked">Attempts</span></th>
+                  <th scope="col" class="lcx-wide"><span class="term" tabindex="0" data-tip="Shots on goal while the group was on, for and against (goals included)">On goal</span></th>
+                  <th scope="col" class="lcx-xh"><span class="term" tabindex="0" data-tip="Expected goals while the group was on, for and against: what the chances were worth by this site’s model. The bar is the team’s share, with a tick at even.">Chances</span></th>
+                  <th scope="col"><span class="term" tabindex="0" data-tip="5-on-5 goals while the group was on, for and against">Goals</span></th>
+                  <th scope="col" class="lcx-pth">Points</th></tr>
+                {s.rows.filter((r) => r.label[0] === k).map((r) => {
+                  const p = share(r.xgf, r.xga);
+                  const pts = pointText(r);
+                  const thin = r.sec < lc.thin;
+                  return (
+                    <tr class:list={[{ thin }]} data-tip={thin ? `Under ${thinMin} minutes at 5-on-5, so one shift moves these numbers a lot.` : undefined}>
+                      <th scope="row"><span class="lcx-lab">{r.label}</span><span class="lcx-names">{r.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={r.names[j]} /></>)}</span>
+                        <span class="lcx-phone"><span>{r.cf}–{r.ca} attempts</span> · <span>{r.sf}–{r.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, [g, a]], j) => <>{j > 0 && ', '}{n} {pt(g, a)}</>)}</span>}</th>
+                      <td><span class="term" tabindex="0" data-tip={togetherTip(r)}>{clock(r.sec)}</span></td>
+                      <td class="lcx-wide">{r.cf}–{r.ca}</td>
+                      <td class="lcx-wide">{r.sf}–{r.sa}</td>
+                      <td class="lcx-x"><span class="lcx-xn">{r.xgf.toFixed(2)}–{r.xga.toFixed(2)}</span>
+                        <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this ${kindWord(r.label)} was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
+                      <td class:list={['lcx-gl', { up: r.gf > r.ga, down: r.ga > r.gf }]}>{r.gf}–{r.ga}</td>
+                      <td class="lcx-pts">{pts.length ? pts.map(([pid, n, [g, a]]) => <span><PLink id={pid} name={n} /> {pt(g, a)}</span>) : <span class="lcx-none">–</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
+            <tbody class="lcx-team">
+              <tr><th scope="row">{cap(place(s.abbr))} at 5-on-5<span class="lcx-phone"><span>{t.cf}–{t.ca} attempts</span> · <span>{t.sf}–{t.sa} on goal</span></span></th>
+                <td>{clock(t.sec)}</td><td class="lcx-wide">{t.cf}–{t.ca}</td><td class="lcx-wide">{t.sf}–{t.sa}</td>
+                <td class="lcx-x"><span class="lcx-xn">{t.xgf.toFixed(2)}–{t.xga.toFixed(2)}</span><span class="lcx-bar" role="img" aria-label={`${Math.round(share(t.xgf, t.xga))}% of the expected goals at 5-on-5`}><b class={me} style={`--g:${share(t.xgf, t.xga).toFixed(1)}`}></b><b class={them} style={`--g:${(100 - share(t.xgf, t.xga)).toFixed(1)}`}></b></span></td>
+                <td class="lcx-gl">{t.gf}–{t.ga}</td><td class="lcx-pts"></td></tr>
+            </tbody>
+          </table>
+          {s.settled < 0.5 && <p class="note lcx-fluid">{cap(poss(place(s.abbr)))} lines kept changing tonight: a line’s three forwards were all on together for only {Math.round(100 * s.settled)}% of its time, so each line’s numbers include shifts with someone else in one spot.</p>}
+        </div>
+      );
+    })}
+    <Gloss label="How the lines are counted">
+      <p class="note">Lines and pairs are tonight’s, picked by who played together most at 5-on-5 and numbered as in the Swing section. A line is on the ice when at least two of its three forwards are (one of the two defensemen for a pair), so its numbers include shifts where one player was swapped out; point at a time to see how long all of them were on together. Everything is 5-on-5 with both goalies in, so power-play and overtime goals don’t appear here, while the Points column is the full box score. Numbers are as they happened, not adjusted for the score. One game is a small sample: faded rows had under {thinMin} minutes, and even a full shift’s worth of chances can swing a line’s share.</p>
+    </Gloss>
+  </div>
+)}
+
+<script is:inline>
+  (() => {
+    const box = document.getElementById('lcx');
+    const pick = document.getElementById('lcx-team');
+    if (!box || !pick) return;
+    // Opens on the visitor's own team when it played, otherwise the home team.
+    const mine = [...pick.options].find((o) => o.value === window.lcPrefs?.get('team'));
+    if (mine) pick.value = mine.value;
+    const show = () => box.querySelectorAll('.lcx-block').forEach((b) => { b.hidden = b.dataset.team !== pick.value; });
+    pick.addEventListener('change', show);
+    show();
+  })();
+</script>
+
+<style>
+  /* Follows Power plays: 20 px card title, 14 px rows with 13 px quiet second lines, 11 px caps labels. */
+  .lcx { margin-top: 18px; }
+  .lcx > .h { font: 600 20px/1.15 var(--display); margin: 0 0 6px; }
+  .lcx-pick { margin: 0 0 10px; }
+  .lcx-take { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0 0 6px; }
+  .lcx-t { width: 100%; }
+  .lcx-t tbody.lcx-g tr.lcx-gh { border-top: 0; }
+  .lcx-t tr.lcx-gh th { white-space: nowrap; padding-top: 18px; padding-bottom: 6px; font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); }
+  .lcx-t tbody th { font-weight: 400; white-space: normal; }
+  .lcx-lab { font: 700 14px var(--ui); color: var(--team); margin-right: 8px; }
+  .lcx-names { font: 500 14px var(--ui); color: var(--ink); }
+  .lcx-names .sep { color: var(--ink-3); }
+  .lcx-phone, .lcx-ppts { display: none; }
+  .lcx-phone > span { white-space: nowrap; }
+  .lcx-x { width: 190px; }
+  .lcx-x > span { vertical-align: middle; }
+  .lcx-xn { display: inline-block; min-width: 6.4em; text-align: right; margin-right: 10px; }
+  .lcx-bar { display: inline-flex; gap: 2px; width: 84px; height: 6px; position: relative; }
+  .lcx-bar b { flex: var(--g) 1 0; min-width: 3px; border-radius: 3px; background: var(--team); }
+  .lcx-bar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); opacity: 0.7; }
+  .lcx-gl.up { font-weight: 700; color: var(--ink); }
+  .lcx-gl.down { color: var(--ink-3); }
+  .lcx-pts { text-align: left !important; white-space: normal !important; font-size: 13px; color: var(--ink-2); min-width: 9em; }
+  .lcx-t thead th.lcx-pth, .lcx-t tr.lcx-gh th.lcx-pth { text-align: left; }
+  .lcx-pts > span { display: block; white-space: nowrap; }
+  .lcx-none { color: var(--ink-3); }
+  .lcx-t tr.thin > * { opacity: 0.5; }
+  .lcx-team tr { border-top: 1px solid var(--ink-3) !important; }
+  .lcx-team th { font-weight: 600 !important; color: var(--ink-2); }
+  .lcx-team td { color: var(--ink-2); }
+  .lcx-fluid { margin: 10px 0 0; }
+  @media (max-width: 899px) {
+    .lcx-wide { display: none; }
+    .lcx-phone { display: block; font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin-top: 2px; }
+    .lcx-x { width: auto; }
+  }
+  @media (max-width: 719px) {
+    .lcx-pts, .lcx-pth { display: none; }
+    .lcx-ppts { display: block; font: 500 13px/1.4 var(--ui); color: var(--ink-2); }
+    .lcx-xn { display: block; min-width: 0; margin: 0 0 4px; }
+    .lcx-bar { width: 64px; }
+    .lcx-lab { display: block; margin: 0 0 1px; }
+  }
+</style>

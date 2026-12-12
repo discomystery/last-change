@@ -194,6 +194,8 @@ def quick(season: int = CURRENT_SEASON) -> dict:
     out["power_plays"] = power_plays.run(season)  # post-game "Power plays": each power play and unit
     from pipeline.export import matchups
     out["matchups"] = matchups.run(season)  # post-game line-against-line time, after the recaps (it reads their exits)
+    from pipeline.export import line_compare
+    out["line_compare"] = line_compare.run(season)  # post-game "Line by line"
     out["stories"] = stories.run_recaps(season)
     track.run(season)
     from pipeline.export import home
