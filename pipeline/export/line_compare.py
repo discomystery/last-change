@@ -72,7 +72,17 @@ def _tally(gid: int, stints: pl.DataFrame, shots: pl.DataFrame, sets: dict[int, 
                 T[(h, g, "s" + side)] += r["type"] in ON_GOAL
                 T[(h, g, "xg" + side)] += r["xg"] or 0.0
                 T[(h, g, "g" + side)] += r["type"] == "goal"
+                if r["type"] == "goal" and side == "f":
+                    # points earned in this combination: the group's own players credited on a goal it was on for
+                    for k, pid in enumerate((r["p1"], r["p2"], r["p3"])):
+                        if pid is not None and int(pid) in on[h]:
+                            T[(h, g, "pt", int(pid), "g" if k == 0 else "a")] += 1
     return T
+
+
+def _pts(T: dict, h: int, g, ps: list[int]) -> list[list[int]]:
+    """Goals and assists each member earned at 5-on-5 while this group was on (KJ, 2026-12-12)."""
+    return [[int(T.get((h, g, "pt", p, "g"), 0)), int(T.get((h, g, "pt", p, "a"), 0))] for p in ps]
 
 
 def _row(T: dict, h: int, g: str) -> dict:
@@ -129,7 +139,7 @@ def game(gid: int, g: dict, season: int, gu: pl.DataFrame, stints: pl.DataFrame,
             r = _row(T, h, lab)
             r["together"] = round(T.get((h, lab, "together"), 0.0))
             out.append({"label": lab, "names": [short.get(p, str(p)) for p in ps], "ids": ps,
-                        "pts": [list(pts.get(p, (0, 0))) for p in ps], **r})
+                        "pts": _pts(T, h, lab, ps), "night": [list(pts.get(p, (0, 0))) for p in ps], **r})
         # Every other exact trio and pair that played together, busiest first (KJ, 2026-12-11: "lesser used lines too").
         main = {frozenset(ps) for ps in members[h].values()}
         others = []
@@ -144,7 +154,7 @@ def game(gid: int, g: dict, season: int, gu: pl.DataFrame, stints: pl.DataFrame,
                 # a trio with two of a line's forwards is that line with someone else in one spot
                 lines_of = [lab for lab, m in members[h].items() if kind == "F" and lab[0] == "L" and len(set(m) & set(ps)) >= 2]
                 others.append({"kind": kind, "names": [short.get(p, str(p)) for p in ps], "ids": ps,
-                               "pts": [list(pts.get(p, (0, 0))) for p in ps], "near": lines_of[0] if lines_of else None, **_row(T, h, c)})
+                               "pts": _pts(T, h, c, ps), "night": [list(pts.get(p, (0, 0))) for p in ps], "near": lines_of[0] if lines_of else None, **_row(T, h, c)})
         team = _row(T, h, "team")
         f_sec = sum(r["sec"] for r in out if r["label"][0] == "L")
         settled = sum(r["together"] for r in out if r["label"][0] == "L") / f_sec if f_sec else 0.0
@@ -160,7 +170,7 @@ def run(season: int = CURRENT_SEASON) -> dict:
     games = pl.read_parquet(d / "games.parquet").filter((pl.col("game_type") == REGULAR) & pl.col("state").is_in(["OFF", "FINAL"]))
     gu = pl.read_parquet(d / "game_units.parquet")
     stints = pl.read_parquet(d / "stints.parquet")
-    ev = pl.read_parquet(d / "events.parquet", columns=["game_id", "event_id", "period_type", "type", "is_home", "situation_code", "home_on", "away_on"])
+    ev = pl.read_parquet(d / "events.parquet", columns=["game_id", "event_id", "period_type", "type", "is_home", "situation_code", "home_on", "away_on", "p1", "p2", "p3"])
     xg = pl.read_parquet(d / "shots_xg_own.parquet", columns=["game_id", "event_id", "xg"])
     shots = ev.filter((pl.col("period_type") != "SO") & pl.col("type").is_in(ATTEMPTS) & (pl.col("situation_code") == "1551")
                       & pl.col("is_home").is_not_null()).join(xg, on=["game_id", "event_id"], how="left")

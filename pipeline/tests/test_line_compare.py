@@ -18,9 +18,9 @@ def _stint(start, end, home):
 def test_two_of_three_counts_and_together_needs_all():
     stints = pl.DataFrame([_stint(0, 60, [1, 2, 3, 11, 12]), _stint(60, 100, [1, 2, 6, 13, 14]), _stint(100, 160, [1, 4, 5, 11, 14])])
     shots = pl.DataFrame([
-        {"game_id": 1, "type": "goal", "is_home": True, "home_on": [1, 2, 3, 11, 12], "away_on": AWAY, "xg": 0.3},
-        {"game_id": 1, "type": "blocked-shot", "is_home": False, "home_on": [1, 2, 6, 13, 14], "away_on": AWAY, "xg": 0.0},
-        {"game_id": 1, "type": "shot-on-goal", "is_home": False, "home_on": [1, 4, 5, 11, 14], "away_on": AWAY, "xg": 0.1},
+        {"game_id": 1, "type": "goal", "is_home": True, "home_on": [1, 2, 3, 11, 12], "away_on": AWAY, "xg": 0.3, "p1": 2, "p2": 11, "p3": 1},
+        {"game_id": 1, "type": "blocked-shot", "is_home": False, "home_on": [1, 2, 6, 13, 14], "away_on": AWAY, "xg": 0.0, "p1": None, "p2": None, "p3": None},
+        {"game_id": 1, "type": "shot-on-goal", "is_home": False, "home_on": [1, 4, 5, 11, 14], "away_on": AWAY, "xg": 0.1, "p1": None, "p2": None, "p3": None},
     ])
     T = L._tally(1, stints, shots, SETS, POS, (100, 200))
     l1, l2, team = L._row(T, 1, "L1"), L._row(T, 1, "L1"), L._row(T, 1, "team")
@@ -30,6 +30,10 @@ def test_two_of_three_counts_and_together_needs_all():
     assert team["sec"] == 160 and team["cf"] + team["ca"] == 3
     assert L._row(T, 1, "P1")["sec"] == 120                              # 11-14 counts for P1 (first match), one of two
     assert L._row(T, 0, "team")["xga"] == 0.3
+    # points only for goals the group was on for, and only to its own players
+    assert L._pts(T, 1, "L1", [1, 2, 6]) == [[0, 1], [1, 0], [0, 0]]
+    assert L._pts(T, 1, "L2", [4, 5, 1]) == [[0, 0], [0, 0], [0, 0]]
+    assert L._pts(T, 1, "P1", [11, 14]) == [[0, 1], [0, 0]]
 
 
 def test_takeaway_needs_a_clear_gap():

@@ -10,10 +10,10 @@ import { resolve } from 'node:path';
 import Gloss from './Gloss.astro';
 import PLink from './PLink.astro';
 
-type Row = { label: string; names: string[]; ids: number[]; pts: [number, number][]; sec: number; together: number;
+type Row = { label: string; names: string[]; ids: number[]; pts: [number, number][]; night?: [number, number][]; sec: number; together: number;
   cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
 type Team = { sec: number; cf: number; ca: number; sf: number; sa: number; xgf: number; xga: number; gf: number; ga: number };
-type Other = Team & { kind: 'F' | 'D'; names: string[]; ids: number[]; pts: [number, number][]; near: string | null };
+type Other = Team & { kind: 'F' | 'D'; names: string[]; ids: number[]; pts: [number, number][]; night?: [number, number][]; near: string | null };
 type Side = { abbr: string; rows: Row[]; others?: Other[]; team: Team; settled: number; takeaway: string | null };
 type File = { game_id: number; away: string; home: string; thin: number; sides: Record<string, Side> };
 
@@ -26,8 +26,14 @@ const poss = (p: string) => (p.endsWith('s') ? `${p}’` : `${p}’s`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const share = (f: number, a: number) => (f + a > 0 ? (100 * f) / (f + a) : 50);
 const kindWord = (l: string) => (l[0] === 'L' ? 'line' : 'pair');
-const pointText = (r: { ids: number[]; names: string[]; pts: [number, number][] }) => r.ids.map((p, i) => [p, r.names[i], r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
+const pointText = (r: { ids: number[]; names: string[]; pts: [number, number][]; night?: [number, number][] }) =>
+  r.ids.map((p, i) => [p, r.names[i], r.pts[i], r.night?.[i] ?? r.pts[i]] as const).filter(([, , [g, a]]) => g + a > 0);
 const pt = (g: number, a: number) => [g && `${g} G`, a && `${a} A`].filter(Boolean).join(' ');
+// Points are only the ones earned with this group on the ice at 5-on-5; the tip gives his whole night (KJ, 2026-12-12).
+const nightTip = (n: string, [g, a]: readonly [number, number], [ng, na]: readonly [number, number]) =>
+  g === ng && a === na ? `${n}’s ${pt(g, a)} all came with this group on the ice at 5-on-5.`
+    : `${pt(g, a)} with this group on the ice at 5-on-5. His whole night: ${pt(ng, na)}.`;
+const PTS_TIP = 'Goals and assists the group’s players earned on goals scored while the group was on the ice at 5-on-5. Point at a name to see his whole night.';
 const sides = lc ? (['1', '0'] as const).map((h) => lc.sides[h]) : [];
 const thinMin = lc ? Math.round(lc.thin / 60) : 5;
 const label = (s: Side) => cap(poss(place(s.abbr)));
@@ -61,7 +67,7 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                   <th scope="col" class="lcx-wide"><span class="term" tabindex="0" data-tip="Shots on goal while the group was on, for and against (goals included)">On goal</span></th>
                   <th scope="col" class="lcx-xh"><span class="term" tabindex="0" data-tip="Expected goals while the group was on, for and against: what the chances were worth by this site’s model. The bar is the team’s share, with a tick at even.">Chances</span></th>
                   <th scope="col"><span class="term" tabindex="0" data-tip="5-on-5 goals while the group was on, for and against">Goals</span></th>
-                  <th scope="col" class="lcx-pth">Points</th></tr>
+                  <th scope="col" class="lcx-pth"><span class="term" tabindex="0" data-tip={PTS_TIP}>Points</span></th></tr>
                 {s.rows.filter((r) => r.label[0] === k).map((r) => {
                   const p = share(r.xgf, r.xga);
                   const pts = pointText(r);
@@ -69,14 +75,14 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                   return (
                     <tr class:list={[{ thin }]} data-tip={thin ? `Under ${thinMin} minutes at 5-on-5, so one shift moves these numbers a lot.` : undefined}>
                       <th scope="row"><span class="lcx-lab">{r.label}</span><span class="lcx-names">{r.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={r.names[j]} /></>)}</span>
-                        <span class="lcx-phone"><span>{r.cf}–{r.ca} attempts</span> · <span>{r.sf}–{r.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, [g, a]], j) => <>{j > 0 && ', '}{n} {pt(g, a)}</>)}</span>}</th>
+                        <span class="lcx-phone"><span>{r.cf}–{r.ca} attempts</span> · <span>{r.sf}–{r.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
                       <td><span class="term" tabindex="0" data-tip={togetherTip(r)}>{clock(r.sec)}</span></td>
                       <td class="lcx-wide">{r.cf}–{r.ca}</td>
                       <td class="lcx-wide">{r.sf}–{r.sa}</td>
                       <td class="lcx-x"><span class="lcx-xn">{r.xgf.toFixed(2)}–{r.xga.toFixed(2)}</span>
                         <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this ${kindWord(r.label)} was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                       <td class:list={['lcx-gl', { up: r.gf > r.ga, down: r.ga > r.gf }]}>{r.gf}–{r.ga}</td>
-                      <td class="lcx-pts">{pts.length ? pts.map(([pid, n, [g, a]]) => <span><PLink id={pid} name={n} /> {pt(g, a)}</span>) : <span class="lcx-none">–</span>}</td>
+                      <td class="lcx-pts">{pts.length ? pts.map(([pid, n, p, nt]) => <span><PLink id={pid} name={n} /> <span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{pt(p[0], p[1])}</span></span>) : <span class="lcx-none">–</span>}</td>
                     </tr>
                   );
                 })}
@@ -97,21 +103,21 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                 <caption class="stsr">Other {label(s)} trios and pairs at 5-on-5</caption>
                 {([['F', 'Other forward trios'], ['D', 'Other defense pairs']] as const).filter(([k]) => s.others!.some((o) => o.kind === k)).map(([k, head]) => (
                   <tbody class="lcx-g">
-                    <tr class="lcx-gh"><th scope="colgroup" class="mini-h">{head}</th><th scope="col">5-on-5</th><th scope="col" class="lcx-wide">Attempts</th><th scope="col" class="lcx-wide">On goal</th><th scope="col" class="lcx-xh">Chances</th><th scope="col">Goals</th><th scope="col" class="lcx-pth">Points</th></tr>
+                    <tr class="lcx-gh"><th scope="colgroup" class="mini-h">{head}</th><th scope="col">5-on-5</th><th scope="col" class="lcx-wide">Attempts</th><th scope="col" class="lcx-wide">On goal</th><th scope="col" class="lcx-xh">Chances</th><th scope="col">Goals</th><th scope="col" class="lcx-pth"><span class="term" tabindex="0" data-tip={PTS_TIP}>Points</span></th></tr>
                     {s.others!.filter((o) => o.kind === k).map((o) => {
                       const p = share(o.xgf, o.xga);
                       const pts = pointText(o);
                       return (
                         <tr class="thin-ok">
                           <th scope="row">{o.near && <span class="lcx-near term" tabindex="0" data-tip={`Two of the ${o.near} forwards with someone else in the third spot`}>{o.near} mix</span>}<span class="lcx-names">{o.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={o.names[j]} /></>)}</span>
-                            <span class="lcx-phone"><span>{o.cf}–{o.ca} attempts</span> · <span>{o.sf}–{o.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, [g, a]], j) => <>{j > 0 && ', '}{n} {pt(g, a)}</>)}</span>}</th>
+                            <span class="lcx-phone"><span>{o.cf}–{o.ca} attempts</span> · <span>{o.sf}–{o.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
                           <td>{clock(o.sec)}</td>
                           <td class="lcx-wide">{o.cf}–{o.ca}</td>
                           <td class="lcx-wide">{o.sf}–{o.sa}</td>
                           <td class="lcx-x"><span class="lcx-xn">{o.xgf.toFixed(2)}–{o.xga.toFixed(2)}</span>
                             <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this group was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                           <td class:list={['lcx-gl', { up: o.gf > o.ga, down: o.ga > o.gf }]}>{o.gf}–{o.ga}</td>
-                          <td class="lcx-pts">{pts.length ? pts.map(([pid, n, [g, a]]) => <span><PLink id={pid} name={n} /> {pt(g, a)}</span>) : <span class="lcx-none">–</span>}</td>
+                          <td class="lcx-pts">{pts.length ? pts.map(([pid, n, p, nt]) => <span><PLink id={pid} name={n} /> <span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{pt(p[0], p[1])}</span></span>) : <span class="lcx-none">–</span>}</td>
                         </tr>
                       );
                     })}
@@ -125,7 +131,7 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
       );
     })}
     <Gloss label="How the lines are counted">
-      <p class="note">Lines and pairs are tonight’s, picked by who played together most at 5-on-5 and numbered as in the Swing section. A line is on the ice when at least two of its three forwards are (one of the two defensemen for a pair), so its numbers include shifts where one player was swapped out; point at a time to see how long all of them were on together. Everything is 5-on-5 with both goalies in, so power-play and overtime goals don’t appear here, while the Points column is the full box score. Numbers are as they happened, not adjusted for the score. One game is a small sample: faded rows had under {thinMin} minutes, and even a full shift’s worth of chances can swing a line’s share.</p>
+      <p class="note">Lines and pairs are tonight’s, picked by who played together most at 5-on-5 and numbered as in the Swing section. A line is on the ice when at least two of its three forwards are (one of the two defensemen for a pair), so its numbers include shifts where one player was swapped out; point at a time to see how long all of them were on together. Everything is 5-on-5 with both goalies in, so power-play and overtime goals don’t appear here, and the Points column only counts goals and assists earned while that group was on the ice (point at one to see the player’s whole night). Numbers are as they happened, not adjusted for the score. One game is a small sample: faded rows had under {thinMin} minutes, and even a full shift’s worth of chances can swing a line’s share.</p>
     </Gloss>
   </div>
 )}
