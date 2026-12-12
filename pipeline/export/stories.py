@@ -3555,9 +3555,11 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
             # without more shots, "drove the play, and the scoreboard caught up" read wrong in a 1-0 game outshot 30-29
             # (CGY at NYR, outside notes Nov 28): the better chances are the claim
             s2.append(f"{_cap(Wn)} had the better of the chances, and got the result to match.")
+        elif share >= 0.57:  # a clear edge, as on the Run it back card (KJ, 2026-12-12: 59-41 is not "a bit more")
+            s2.append(f"{_cap(Wn)} had the better of the chances{outshot}.")
         elif share >= 0.55:
-            s2.append(pk([f"{_cap(Wn)} had the better of the chances{outshot}.", f"{_cap(Wn)} had a bit more of the good stuff{outshot}."], "fair55"))
-        elif share <= 0.4:
+            s2.append(f"{_cap(Wn)} had a bit more of the good stuff{outshot}.")
+        elif share <= 0.43:
             g = gl.get(winner)
             if sw and sl and sw - sl >= 5:  # the winner outshot them: say whose chances were better, not "the play"
                 lead = f"{_cap(Wn)} outshot {Ln} {sw}-{sl}, but {W.poss(loser)} chances were the better ones."
