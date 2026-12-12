@@ -75,14 +75,14 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                   return (
                     <tr class:list={[{ thin }]} data-tip={thin ? `Under ${thinMin} minutes at 5-on-5, so one shift moves these numbers a lot.` : undefined}>
                       <th scope="row"><span class="lcx-lab">{r.label}</span><span class="lcx-names">{r.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={r.names[j]} /></>)}</span>
-                        <span class="lcx-phone"><span>{r.cf}–{r.ca} attempts</span> · <span>{r.sf}–{r.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
+                        <span class="lcx-phone"><span>{r.cf}–{r.ca} attempts</span> · <span>{r.sf}–{r.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
                       <td><span class="term" tabindex="0" data-tip={togetherTip(r)}>{clock(r.sec)}</span></td>
                       <td class="lcx-wide">{r.cf}–{r.ca}</td>
                       <td class="lcx-wide">{r.sf}–{r.sa}</td>
                       <td class="lcx-x"><span class="lcx-xn">{r.xgf.toFixed(2)}–{r.xga.toFixed(2)}</span>
                         <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this ${kindWord(r.label)} was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                       <td class:list={['lcx-gl', { up: r.gf > r.ga, down: r.ga > r.gf }]}>{r.gf}–{r.ga}</td>
-                      <td class="lcx-pts">{pts.length ? pts.map(([pid, n, p, nt]) => <span><PLink id={pid} name={n} /> <span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{pt(p[0], p[1])}</span></span>) : <span class="lcx-none">–</span>}</td>
+                      <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt]) => <span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span>) : <span class="lcx-none">–</span>}</td>
                     </tr>
                   );
                 })}
@@ -110,14 +110,14 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
                       return (
                         <tr class="thin-ok">
                           <th scope="row">{o.near && <span class="lcx-near term" tabindex="0" data-tip={`Two of the ${o.near} forwards with someone else in the third spot`}>{o.near} mix</span>}<span class="lcx-names">{o.ids.map((pid, j) => <>{j > 0 && <span class="sep"> · </span>}<PLink id={pid} name={o.names[j]} /></>)}</span>
-                            <span class="lcx-phone"><span>{o.cf}–{o.ca} attempts</span> · <span>{o.sf}–{o.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
+                            <span class="lcx-phone"><span>{o.cf}–{o.ca} attempts</span> · <span>{o.sf}–{o.sa} on goal</span></span>{pts.length > 0 && <span class="lcx-ppts">{pts.map(([, n, p, nt], j) => <>{j > 0 && ', '}<span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span></>)}</span>}</th>
                           <td>{clock(o.sec)}</td>
                           <td class="lcx-wide">{o.cf}–{o.ca}</td>
                           <td class="lcx-wide">{o.sf}–{o.sa}</td>
                           <td class="lcx-x"><span class="lcx-xn">{o.xgf.toFixed(2)}–{o.xga.toFixed(2)}</span>
                             <span class="lcx-bar" role="img" aria-label={`${Math.round(p)}% of the expected goals while this group was on`}><b class={me} style={`--g:${p.toFixed(1)}`}></b><b class={them} style={`--g:${(100 - p).toFixed(1)}`}></b></span></td>
                           <td class:list={['lcx-gl', { up: o.gf > o.ga, down: o.ga > o.gf }]}>{o.gf}–{o.ga}</td>
-                          <td class="lcx-pts">{pts.length ? pts.map(([pid, n, p, nt]) => <span><PLink id={pid} name={n} /> <span class="term" tabindex="0" data-tip={nightTip(n, p, nt)}>{pt(p[0], p[1])}</span></span>) : <span class="lcx-none">–</span>}</td>
+                          <td class="lcx-pts">{pts.length ? pts.map(([, n, p, nt]) => <span class="lcx-pt" tabindex="0" data-tip={nightTip(n, p, nt)}>{n} {pt(p[0], p[1])}</span>) : <span class="lcx-none">–</span>}</td>
                         </tr>
                       );
                     })}
@@ -176,6 +176,7 @@ const togetherTip = (r: Row) => r.label[0] === 'L'
   .lcx-pts { text-align: left !important; white-space: normal !important; font-size: 13px; color: var(--ink-2); min-width: 9em; }
   .lcx-t thead th.lcx-pth, .lcx-t tr.lcx-gh th.lcx-pth { text-align: left; }
   .lcx-pts > span { display: block; white-space: nowrap; }
+  .lcx-pt { cursor: help; }
   .lcx-none { color: var(--ink-3); }
   .lcx-t tr.thin > * { opacity: 0.5; }
   .lcx-team tr { border-top: 1px solid var(--ink-3) !important; }
