@@ -3,14 +3,16 @@
 // game of last season and this one (score, 5-on-5 chances weighted for score and home ice, from trend.json, plus the
 // game's id for this season so results link to post-game pages), the last ten games with the power-play counts from
 // the post-game files, upcoming games (with a preview flag), and each style trait already put into words, since the
-// wording functions in lib/traits can't travel to the browser.
+// wording functions in lib/traits can't travel to the browser. Plus each game's five parts of the goal difference
+// (behind.json), so the page can add them up over any stretch.
 import teams from '../../../../public/data/teams.json';
 import fingerprints from '../../../../public/data/fingerprints.json';
 import schedule from '../../../../public/data/schedule.json';
 import previewIndex from '../../../../public/data/previews/index.json';
 import recapIndex from '../../../../public/data/recaps/index.json';
-import { fpInfo, rawWords, scoreTraits, elevenNote } from '../../../lib/traits';
+import { fpInfo, fpGroups, rawWords, scoreTraits, elevenNote } from '../../../lib/traits';
 import { trendFor } from '../../../lib/trend';
+import { behind } from '../../../lib/behind';
 
 const statFiles = import.meta.glob('../../../../public/data/stats/teams.json', { eager: true, import: 'default' }) as Record<string, any>;
 const stats = Object.values(statFiles)[0] as { cols: string[]; seasons: Record<string, any[][]> } | undefined;
@@ -76,7 +78,7 @@ export function GET() {
     out[a] = {
       abbr: a, name: t.name, place: t.place, nick: t.nick, conf: t.conference, div: t.division, div_rank: t.div_rank, league_rank: t.league_rank,
       w: t.w, l: t.l, otl: t.otl, gp: t.gp, pts: t.pts, pt_pct: t.pt_pct, streak: t.streak, coach: t.coach,
-      stats: official[a] ?? {}, games, pp, pk, traits, upcoming,
+      stats: official[a] ?? {}, games, pp, pk, traits, upcoming, parts: behind?.teams?.[a]?.games ?? [],
     };
   }
 
@@ -86,7 +88,7 @@ export function GET() {
   const sorted = shares.filter(([, v]) => v != null).sort((x, y) => (y[1] as number) - (x[1] as number));
   for (const [a, v] of shares) out[a].l10rank = v == null ? null : sorted.findIndex(([b]) => b === a) + 1;
 
-  const groups = [...new Set(ready.map((k) => fpInfo[k].group))];
+  const groups = fpGroups.filter((g) => ready.some((k) => fpInfo[k].group === g));
   const traitInfo = ready.map((k) => ({ key: k, label: fpInfo[k].label, tip: fpInfo[k].tip, group: fpInfo[k].group, lo: fpInfo[k].lo, hi: fpInfo[k].hi, raw: scoreTraits.has(k) && !!rawWords[k] }));
   return new Response(JSON.stringify({ season, window: LAST, band: trendFor('CAR')?.band ?? null, groups, traits: traitInfo, teams: out }), { headers: { 'Content-Type': 'application/json' } });
 }

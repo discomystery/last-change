@@ -38,6 +38,11 @@ const boot = { base, teams: list, colors: matchupTable() };
       <div class="card"><div class="tug" id="tc-tug"></div></div>
     </Section>
 
+    <Section id="gd" title="Where the goal difference comes from" placeholder={false} takeaway="Each team’s goal difference split five ways: what its chances at 5-on-5 and on special teams would usually bring, then how its finishing, its goaltending and empty-net goals have moved it from there. Pick the stretch of games to add up.">
+      <div id="tc-gd-pick"></div>
+      <div class="tc-gd" id="tc-gd"></div>
+    </Section>
+
     <Section id="season" title="Game by game" placeholder={false} takeaway="Each team’s season one game at a time, lined up by games played so teams with different schedules still compare. Point at the chart to see any game.">
       <p slot="explain"><strong>Share of the 5-on-5 chances</strong> is each team’s share of the expected goals at 5-on-5 over its last ten games, weighted for the score and home ice. Above 50%, they had more of the play. One game swings a lot, so ten at a time shows where a team really is.</p>
       <div class="pick tc-pick">
@@ -60,7 +65,7 @@ const boot = { base, teams: list, colors: matchupTable() };
       <div class="tc-l10" id="tc-l10"></div>
     </Section>
 
-    <Section id="h2h" title="Head to head" placeholder={false} takeaway="Every regular-season meeting between the two teams this season and last, and any still to come. A few games between two teams are mostly bounces, so read this as what happened, not who has the other’s number.">
+    <Section id="h2h" title="Head to head" placeholder={false} takeaway="Every regular-season meeting between the two teams this season (or last season, when they haven’t met yet), and any still to come. A few games between two teams are mostly bounces, so read this as what happened, not who has the other’s number.">
       <div id="tc-h2h"></div>
     </Section>
 
@@ -75,6 +80,7 @@ const boot = { base, teams: list, colors: matchupTable() };
 <script>
   import { ordinal } from '../../lib/format';
   import { adjKind } from '../../lib/adjust';
+  import { within, total, rows, scaleOf, pickerHtml, wirePicker, footFor, type GameParts, type Span } from '../../lib/gdParts';
 
   type Boot = { base: string; teams: [string, string, string][]; colors: { c: Record<string, string>; s: Record<string, string>; h: Record<string, string> } };
   const boot = JSON.parse(document.getElementById('tc-boot')!.textContent!) as Boot;
@@ -137,6 +143,31 @@ const boot = { base, teams: list, colors: matchupTable() };
       const nm = tip ? `<span class="term" tabindex="0" data-tip="${esc(tip)}">${name}</span>` : `<span>${name}</span>`;
       return `<div class="tug-row"><p class="tug-top"><strong>${f(x)}</strong>${nm}<strong>${f(y)}</strong></p><div class="rope" aria-hidden="true"><b style="--team:${pa};--g:${g[0]}"></b><b style="--team:${pb};--g:${g[1]}"></b></div></div>`;
     }).join('');
+  }
+
+  // ---------------------------------------------------------------- where the goal difference comes from
+  // Both teams over the same stretch (their own last N games, or every game since one date), on one scale.
+  let gdSpan: Span = { kind: 'season' };
+  function drawGD(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-gd')!;
+    const pa_ = within(T(a).parts as GameParts[], gdSpan), pb_ = within(T(b).parts as GameParts[], gdSpan);
+    const ta = total(pa_), tb = total(pb_), max = scaleOf(ta, tb);
+    box.innerHTML = [[a, pa, pa_, ta], [b, pb, pb_, tb]].map(([t, c, gs, tt]: any) => `<div class="card bh-card bh-parts" style="--team:${c}">
+      <h3 class="lt-h"><span class="lt-name"><i class="lt-dot"></i>${esc(T(t).nick)}</span></h3>
+      <ul class="bh-rows">${gs.length ? rows(tt, max) : ''}</ul><p class="bh-foot">${esc(footFor(gs, gdSpan))}</p></div>`).join('');
+  }
+  let gdWired = false;
+  function wireGD() {
+    if (gdWired) return;
+    const all = Object.values(D.teams).flatMap((t: any) => t.parts as GameParts[]).map((g) => g[0]).sort();
+    if (!all.length) { document.getElementById('gd')!.hidden = true; return; }
+    const host = document.getElementById('tc-gd-pick')!;
+    host.innerHTML = pickerHtml('tc-gdp');
+    gdWired = true;
+    wirePicker(host.firstElementChild as HTMLElement, all[0], all[all.length - 1], (s) => {
+      gdSpan = s;
+      if (ids[0] && ids[1]) { const [pa, pb] = paints(ids[0], ids[1]); drawGD(ids[0], ids[1], pa, pb); }
+    });
   }
 
   // ---------------------------------------------------------------- game by game
@@ -295,21 +326,25 @@ const boot = { base, teams: list, colors: matchupTable() };
         <td class="tc-go">${href ? `<a href="${href}">Post-game ›</a>` : ''}</td></tr>`;
     };
     const table = (gs: G[], title: string) => gs.length ? `<h3 class="sub">${title}</h3><div class="card tc-tbl"><table class="stbl"><thead><tr><th>Date</th><th class="tc-at">Where</th><th>Won</th><th>Score</th><th class="tc-sh"><span class="tc-dot" style="--team:${pa}"></span>Chances</th><th class="tc-go"></th></tr></thead><tbody>${gs.slice().reverse().map(row).join('')}</tbody></table></div>` : '';
-    const both = [...nowM, ...lastM];
+    // This season's meetings only; last season's stand in when they haven't met yet this season (KJ, 2026-12-13).
+    const both = nowM.length ? nowM : lastM;
+    const span = nowM.length ? 'this season' : 'last season';
     const tot = both.length ? record(both) : null;
     const sh = share(both);
     const tiles = tot ? `<div class="tc-tiles">
-      <div class="card tc-tile"><p class="mini-h">Meetings</p><p class="tc-big">${both.length}</p><p class="tc-small">this season and last</p></div>
+      <div class="card tc-tile"><p class="mini-h">Meetings</p><p class="tc-big">${both.length}</p><p class="tc-small">${span}</p></div>
       <div class="card tc-tile"><p class="mini-h">Wins</p><p class="tc-big"><b style="--team:${pa}">${tot.w}</b>–<b style="--team:${pb}">${both.length - tot.w}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>
       <div class="card tc-tile"><p class="mini-h">Goals</p><p class="tc-big"><b style="--team:${pa}">${tot.gf}</b>–<b style="--team:${pb}">${tot.ga}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>
       ${sh != null ? `<div class="card tc-tile"><p class="mini-h"><span class="term" tabindex="0" data-tip="Share of the expected goals at 5-on-5 in these games, weighted for the score and home ice.">5-on-5 chances</span></p><p class="tc-big"><b style="--team:${pa}">${pct0(sh)}</b>–<b style="--team:${pb}">${pct0(100 - sh)}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>` : ''}
     </div>` : '';
     const fmtStart = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`; };
     const coming = ahead.length ? `<h3 class="sub">Still to come</h3><ul class="tc-ahead">${ahead.map((u) => `<li class="card"><span>${fmtStart(u[1])}</span><span class="tc-at2">in ${esc(u[3] ? T(a).place : T(b).place)}</span>${u[4] ? `<a href="${boot.base}preview/${u[0]}/">Preview ›</a>` : '<span class="tc-soon">Preview closer to the game</span>'}</li>`).join('')}</ul>` : '';
-    const lines = [series(nowM, 'this'), series(lastM, 'last')].filter(Boolean);
+    const text = nowM.length ? series(nowM, 'this')
+      : lastM.length ? `They haven’t met yet this season. ${series(lastM, 'last')}`
+      : `They haven’t met yet this season or last.`;
     box.innerHTML = !both.length && !ahead.length
       ? `<p class="note">${esc(na)} and ${esc(nb)} haven’t played each other in the regular season this season or last, and don’t meet again this season.</p>`
-      : `${lines.length ? `<p class="tc-text">${lines.join(' ')}</p>` : `<p class="tc-text">They haven’t met yet this season${lastM.length ? '' : ' or last'}.</p>`}${tiles}${table(nowM, sn(D.season))}${coming}${table(lastM, sn(D.season - 1))}`;
+      : `<p class="tc-text">${text}</p>${tiles}${nowM.length ? table(nowM, sn(D.season)) : table(lastM, sn(D.season - 1))}${coming}`;
   }
 
   // ---------------------------------------------------------------- how they play
@@ -337,11 +372,9 @@ const boot = { base, teams: list, colors: matchupTable() };
         <span class="fpr-scale"><span class="fpr-lo">${esc(info.lo)}</span><span class="lanes">${lane(ta, pa)}${lane(tb, pb)}</span><span class="fpr-hi">${esc(info.hi)}</span></span></summary>
         <div class="fpr-say">${[[ta, pa, a], [tb, pb, b]].map(([t, c, ab]) => `<div class="fpr-side" style="--team:${c}"><i></i>${(t as any)?.note ? `<p class="fpc-line fpr-note"><span><b>${esc(T(ab as string).place)}:</b> ${esc((t as any).note)}</span></p>` : ''}${say(t, 'blend', T(ab as string).place)}${say(t, 'season', T(ab as string).place)}</div>`).join('')}<p class="fpr-tip">${esc(info.tip)}</p></div></details>`;
     }).join('')}</div>`;
+    // Two by two on a computer: Offense beside Defense, then Tempo and edge beside Special teams (KJ, 2026-12-13).
     const gs = (D.groups as string[]).filter((g) => (D.traits as any[]).some((t) => t.group === g));
-    const sizes = gs.map((g) => (D.traits as any[]).filter((t) => t.group === g).length + 1.5), total = sizes.reduce((x, y) => x + y, 0);
-    let run = 0, cut = gs.length;
-    for (let i = 0; i < gs.length; i++) { run += sizes[i]; if (run >= total / 2) { cut = Math.abs(run - total / 2) < Math.abs(run - sizes[i] - total / 2) ? i + 1 : i; break; } }
-    box.innerHTML = `<div class="fpr-col">${gs.slice(0, cut).map(card).join('')}</div><div class="fpr-col">${gs.slice(cut).map(card).join('')}</div>`;
+    box.innerHTML = gs.map((g) => `<div class="fpr-col">${card(g)}</div>`).join('');
   }
 
   // ---------------------------------------------------------------- picking
@@ -391,6 +424,8 @@ const boot = { base, teams: list, colors: matchupTable() };
       nextEl.innerHTML = `They meet next on ${d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} in ${esc(nx[3] ? T(a).place : T(b).place)}.${nx[4] ? ` <a href="${boot.base}preview/${nx[0]}/">Read the preview ›</a>` : ''}`;
     }
     drawTug(a, b, pa, pb);
+    wireGD();
+    drawGD(a, b, pa, pb);
     drawChart(a, b, pa, pb);
     drawL10(a, b, pa, pb);
     drawH2H(a, b, pa, pb);
@@ -476,6 +511,12 @@ const boot = { base, teams: list, colors: matchupTable() };
   .tc-next a { font: 600 15px var(--ui); margin-left: 4px; }
   .tc-gp { font: 400 13px var(--ui); color: var(--ink-3); text-align: center; margin-top: -6px; }
   .tc-pick { margin-top: 0; }
+  .tc-gd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .tc-gd .lt-h { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font: 600 20px/1.3 var(--ui); }
+  .tc-gd .lt-name { display: flex; align-items: center; gap: 8px; }
+  .tc-gd .lt-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--team); }
+  .tc-gd .bh-card { padding: 22px 24px; }
+  @media (max-width: 900px) { .tc-gd { grid-template-columns: 1fr; } }
   .tc-chart { display: grid; gap: 10px; }
   .tc-read { display: flex; flex-wrap: wrap; gap: 4px 22px; min-height: 2.6em; font: 400 14px/1.35 var(--ui); color: var(--ink-2); }
   .tc-read > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }

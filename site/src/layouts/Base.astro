@@ -997,6 +997,9 @@ const teamInfo = Object.fromEntries(teamList.map((t) => [t.abbr, { c: teamPaint(
   /* Under the rink on game pages: the link to the game's other page beside Share, on one quiet line. */
   .gamelinks { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; }
   .gamelinks:empty { display: none; }
+  /* "Compare with another ..." links (team pages, previews; player pages style their own): quiet, underlined, with the swap icon. */
+  .pcmp { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; font: 500 14px var(--ui); color: var(--ink-2); text-decoration: underline 1px var(--rule); text-underline-offset: 5px; }
+  .pcmp:hover, .pcmp:focus-visible { color: var(--ink); text-decoration-color: var(--ink-3); background: none; box-shadow: none; }
   .a-raw { display: none; }
   /* Each score-style stat carries data-adj (its kind of adjustment, lib/adjust.ts); the settings set data-raw-{kind}
      on the page for every kind shown as counted. */

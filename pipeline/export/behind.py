@@ -93,6 +93,19 @@ def team_games(season: int) -> pl.DataFrame:
     return side.join(w, on=["game_id", "team_id"], how="left").fill_null(0)
 
 
+def game_parts(season: int) -> dict[str, list]:
+    """Each team's games in date order with the five parts of the goal difference, so a page can add them up over any
+    stretch (the whole season, the last ten, back to a date: KJ, 2026-12-13): [date, ev, st, fin, gk, en, gd]."""
+    d = team_games(season)
+    if d.is_empty():
+        return {}
+    out: dict[str, list] = {}
+    for r in d.sort("date", "game_id").iter_rows(named=True):
+        out.setdefault(r["ab"], []).append([str(r["date"]), round(r["ev"], 2), round(r["st"], 2), round(r["fin"], 2), round(r["gk"], 2),
+                                           int(r["en"]), int(r["gd"])])
+    return out
+
+
 def _totals(d: pl.DataFrame) -> pl.DataFrame:
     return d.group_by("team_id", "ab").agg(
         gp=pl.len(), pts=pl.col("pts").sum(), gd=pl.col("gd").sum(),
@@ -416,12 +429,14 @@ def run(season: int = CURRENT_SEASON) -> int:
     lines = reliance(season) if ready else {}
     shooters = _shooters(season) if ready else None
     names = _names(season) if ready else {}
+    per_game = game_parts(season)
     for ab, r in sorted(s.items()):
         if ab not in teams:
             continue
         row = {"gp": r["gp"], "pts": r["pts"], "pp": round(r["pp"], 3), "play": round(r["play"], 3), "gap": round(r["gap"], 3),
                "parts": {"ev": round(r["ev"], 1), "st": round(r["st"], 1), "fin": round(r["fin"], 1), "gk": round(r["gk"], 1),
-                         "en": int(r["en"]), "gd": int(r["gd"])}}
+                         "en": int(r["en"]), "gd": int(r["gd"])},
+               "games": per_game.get(ab, [])}
         if ab in ready:
             row.update(team_checks(teams[ab], r, shooters, goalies.get(ab, []), lines.get(r["team_id"]), names))
         out["teams"][ab] = row
