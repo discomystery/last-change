@@ -170,6 +170,7 @@ const coachSince = coach && (team as any).coach_since
         <h1>{team.name}</h1>
         <p class="rec">{team.w}-{team.l}-{team.otl}</p>
         {coach && <p class="coach">Head coach <span class="coach-name">{coach}</span>{coachSince && <span class="coach-since"> since {coachSince}</span>}</p>}
+        <p class="tcmp-l"><a class="pcmp" href={`${base}teams/compare/#${abbr}`}><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></svg><span>Compare with another team</span></a></p>
       </header>
     </div>
     <Intro text={tiText} colour={teamPaint(abbr)} class="tstory" />

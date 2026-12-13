@@ -1,0 +1,594 @@
+---
+// Teams > Compare (KJ, 2026-12-13): any two clubs head to head, modelled on the player Compare page. The season's
+// numbers as a tug of war in their matchup colors (this season or last, the league's own totals), the season game by
+// game (share of the 5-on-5 chances over ten games, points, or goal difference), each club's last ten games, every
+// meeting between them over the two seasons with links to the post-game pages and any game still to come, then every
+// style trait with a lane per club. The page address carries both clubs (#CAR-WPG). Everything is drawn in the browser
+// from data/compare/teams.json (pages/data/compare/teams.json.ts), fetched once.
+import Base from '../../layouts/Base.astro';
+import TeamTabs from '../../components/TeamTabs.astro';
+import Section from '../../components/Section.astro';
+import teams from '../../../public/data/teams.json';
+import { matchupTable } from '../../lib/teams';
+import '../../styles/blocks.css';
+
+const list = (teams as { abbr: string; name: string; nick: string }[]).map((t) => [t.abbr, t.name, t.nick]).sort((a, b) => a[1].localeCompare(b[1]));
+const base = import.meta.env.BASE_URL;
+const boot = { base, teams: list, colors: matchupTable() };
+---
+<Base section="teams" title="Compare teams" description="Any two NHL teams head to head: their numbers this season and last, the season game by game, their last ten games, and every meeting between them.">
+  <div class="cmp-page tcmp"><header class="page-top"><h1>Teams</h1></header>
+  <TeamTabs current="compare" />
+  <p class="lede">Any two teams side by side: their numbers, how the season has gone game by game, their last ten games and how they’ve done against each other.</p>
+  <div class="cmp-pick">
+    <label for="tc-a">Compare the</label>
+    <select id="tc-a"><option value="">pick a team</option>{list.map(([a, n]) => <option value={a}>{n}</option>)}</select>
+    <label for="tc-b">with the</label>
+    <select id="tc-b"><option value="">pick a team</option>{list.map(([a, n]) => <option value={a}>{n}</option>)}</select>
+  </div>
+  <p class="cmp-sugg" id="tc-sugg" hidden></p>
+  <p class="note" id="tc-empty">Pick two teams to compare.</p>
+
+  <div id="tc-body" hidden>
+    <div class="cmp-duo" id="tc-duo"></div>
+    <p class="tc-next" id="tc-next" hidden></p>
+
+    <Section id="numbers" title="The numbers" placeholder={false} takeaway="The league’s own totals for each team, the same numbers as on NHL.com. Each bar is split by how much each team has of that number.">
+      <p class="cmp-yr" role="group" aria-label="Season"><button type="button" class="pill on" data-yr="now" aria-pressed="true">This season</button><button type="button" class="pill" data-yr="last" aria-pressed="false">Last season</button></p>
+      <div class="card"><div class="tug" id="tc-tug"></div></div>
+    </Section>
+
+    <Section id="gd" title="Where the goal difference comes from" placeholder={false} takeaway="Each team’s goal difference split five ways: what its chances at 5-on-5 and on special teams would usually bring, then how its finishing, its goaltending and empty-net goals have moved it from there. Pick the stretch of games to add up.">
+      <div id="tc-gd-pick"></div>
+      <div class="tc-gd" id="tc-gd"></div>
+    </Section>
+
+    <Section id="season" title="Game by game" placeholder={false} takeaway="Each team’s season one game at a time, lined up by games played so teams with different schedules still compare. Point at the chart to see any game.">
+      <p slot="explain"><strong>Share of the 5-on-5 chances</strong> is each team’s share of the expected goals at 5-on-5 over its last ten games, weighted for the score and home ice. Above 50%, they had more of the play. One game swings a lot, so ten at a time shows where a team really is.</p>
+      <div class="pick tc-pick">
+        <span>Show</span>
+        <select id="tc-kind" aria-label="What to show game by game">
+          <option value="share">share of the 5-on-5 chances</option>
+          <option value="pts">points</option>
+          <option value="diff">goal difference</option>
+        </select>
+        <select id="tc-szn" aria-label="Which season"><option value="now">this season</option><option value="last">last season</option></select>
+      </div>
+      <div class="card tc-chart">
+        <p class="tc-read" id="tc-read" aria-live="polite"></p>
+        <svg id="tc-svg" role="img"></svg>
+        <p class="tc-key" id="tc-key"></p>
+      </div>
+    </Section>
+
+    <Section id="last10" title="Last 10 games" placeholder={false} takeaway="How each team has played over its ten most recent games. Tap a result to open that game’s post-game page.">
+      <div class="tc-l10" id="tc-l10"></div>
+    </Section>
+
+    <Section id="h2h" title="Head to head" placeholder={false} takeaway="Every regular-season meeting between the two teams this season (or last season, when they haven’t met yet), and any still to come. A few games between two teams are mostly bounces, so read this as what happened, not who has the other’s number.">
+      <div id="tc-h2h"></div>
+    </Section>
+
+    <Section id="style" title="How they play" placeholder={false} takeaway="Each team’s style, ranked among all 32. Following the Seasons setting. Further right is better, except for style traits that are a choice rather than better or worse. Tap a trait to see both teams in words.">
+      <div class="fpr-groups"><div class="fpr-cols" id="tc-rows"></div></div>
+    </Section>
+  </div>
+  </div>
+  <script type="application/json" id="tc-boot" set:html={JSON.stringify(boot)}></script>
+</Base>
+
+<script>
+  import { ordinal } from '../../lib/format';
+  import { adjKind } from '../../lib/adjust';
+  import { within, total, rows, scaleOf, pickerHtml, wirePicker, footFor, type GameParts, type Span } from '../../lib/gdParts';
+
+  type Boot = { base: string; teams: [string, string, string][]; colors: { c: Record<string, string>; s: Record<string, string>; h: Record<string, string> } };
+  const boot = JSON.parse(document.getElementById('tc-boot')!.textContent!) as Boot;
+  const SLATE = 'light-dark(#6b7785, #9aa6b2)';
+  const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const known = new Set(boot.teams.map((t) => t[0]));
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const day = (s: string, wk = true) => { const d = new Date(`${s}T12:00:00Z`); return `${wk ? `${DOW[d.getUTCDay()]}, ` : ''}${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+  const sn = (s: number) => `${s}-${String(s + 1).slice(-2)}`;
+  const sgn0 = (v: number) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${Math.abs(v)}`);
+  const sgn1 = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
+  const pct0 = (v: number) => `${Math.round(v)}%`;
+  const ppct = (v: number) => v.toFixed(3).replace(/^0/, '');
+
+  // Game rows: [date, opp, home, gf, ga, end, xgf, xga, season, id of the post-game page or null]
+  type G = [string, string, 0 | 1, number, number, string, number, number, number, number | null];
+  let D: any = null;
+  const loadAll = fetch(`${boot.base}data/compare/teams.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+  const ia = document.getElementById('tc-a') as HTMLSelectElement, ib = document.getElementById('tc-b') as HTMLSelectElement;
+  let ids: [string | null, string | null] = [null, null];
+  let yr: 'now' | 'last' = 'now';
+  // The first club counts as the visitors when colors clash, as on game pages, so the pair always reads apart.
+  const paints = (a: string, b: string) => [boot.colors.h?.[`${b}@${a}`] ?? boot.colors.c[a] ?? SLATE, boot.colors.s[`${b}@${a}`] ?? boot.colors.c[b] ?? SLATE];
+  const T = (a: string) => D.teams[a];
+  const res = (g: G) => (g[3] > g[4] ? 'W' : g[5] === 'REG' ? 'L' : 'OT');
+  const thisSeason = (a: string) => (T(a).games as G[]).filter((g) => g[8] === D.season);
+  const lastSeason = (a: string) => (T(a).games as G[]).filter((g) => g[8] === D.season - 1);
+  const record = (gs: G[]) => { const r = { w: 0, l: 0, otl: 0, gf: 0, ga: 0 }; gs.forEach((g) => { const x = res(g); x === 'W' ? r.w++ : x === 'L' ? r.l++ : r.otl++; r.gf += g[3]; r.ga += g[4]; }); return r; };
+  const share = (gs: G[]) => { const f = gs.reduce((s, g) => s + g[6], 0), x = gs.reduce((s, g) => s + g[7], 0); return f + x ? (100 * f) / (f + x) : null; };
+  const recapHref = (id: number | null) => (id ? `${boot.base}recap/${id}/` : null);
+  const where = (a: string, g: G) => (g[2] ? `vs ${g[1]}` : `at ${g[1]}`);
+
+  // ---------------------------------------------------------------- the numbers
+  const STATS: [string, (s: any) => number | null | undefined, (v: number) => string, string?][] = [
+    ['Points', (s) => s.pts, String],
+    ['Points percentage', (s) => s.ptspct, ppct, 'Share of the points available that they have taken.'],
+    ['Wins', (s) => s.w, String],
+    ['Regulation wins', (s) => s.rw, String, 'Wins in regulation time, the NHL’s first tiebreaker.'],
+    ['Goals a game', (s) => s.gfpg, (v) => v.toFixed(2)],
+    ['Goals against a game', (s) => s.gapg, (v) => v.toFixed(2), 'Fewer is better.'],
+    ['Shots a game', (s) => s.sfpg, (v) => v.toFixed(1), 'Shots on goal a game.'],
+    ['Shots against a game', (s) => s.sapg, (v) => v.toFixed(1), 'Shots on goal allowed a game. Fewer is better.'],
+    ['Power play', (s) => (s.pppct == null ? null : 100 * s.pppct), (v) => `${v.toFixed(1)}%`, 'Power-play goals out of their power plays.'],
+    ['Penalty kill', (s) => (s.pkpct == null ? null : 100 * s.pkpct), (v) => `${v.toFixed(1)}%`, 'Times shorthanded that the other team did not score.'],
+    ['Faceoffs won', (s) => (s.fopct == null ? null : 100 * s.fopct), (v) => `${v.toFixed(1)}%`],
+  ];
+  function drawTug(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-tug')!;
+    const key = String(yr === 'now' ? D.season : D.season - 1);
+    const sa = T(a).stats?.[key], sb = T(b).stats?.[key];
+    const head = `<p class="tug-head"><span style="--team:${pa}"><i></i>${esc(T(a).nick)}</span><span style="--team:${pb}"><i></i>${esc(T(b).nick)}</span></p>`;
+    if (!sa || !sb) { box.innerHTML = `${head}<p class="note">No totals for ${yr === 'now' ? 'this' : 'last'} season yet.</p>`; return; }
+    const gp = `<p class="tc-gp">${sa.gp} and ${sb.gp} games played${yr === 'now' ? ' so far' : ''}</p>`;
+    box.innerHTML = head + gp + STATS.map(([name, val, f, tip]) => {
+      const x = val(sa), y = val(sb);
+      if (x == null || y == null) return '';
+      const g = x + y > 0 ? [x, y] : [1, 1];
+      const nm = tip ? `<span class="term" tabindex="0" data-tip="${esc(tip)}">${name}</span>` : `<span>${name}</span>`;
+      return `<div class="tug-row"><p class="tug-top"><strong>${f(x)}</strong>${nm}<strong>${f(y)}</strong></p><div class="rope" aria-hidden="true"><b style="--team:${pa};--g:${g[0]}"></b><b style="--team:${pb};--g:${g[1]}"></b></div></div>`;
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------- where the goal difference comes from
+  // Both teams over the same stretch (their own last N games, or every game since one date), on one scale.
+  let gdSpan: Span = { kind: 'season' };
+  function drawGD(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-gd')!;
+    const pa_ = within(T(a).parts as GameParts[], gdSpan), pb_ = within(T(b).parts as GameParts[], gdSpan);
+    const ta = total(pa_), tb = total(pb_), max = scaleOf(ta, tb);
+    box.innerHTML = [[a, pa, pa_, ta], [b, pb, pb_, tb]].map(([t, c, gs, tt]: any) => `<div class="card bh-card bh-parts" style="--team:${c}">
+      <h3 class="lt-h"><span class="lt-name"><i class="lt-dot"></i>${esc(T(t).nick)}</span></h3>
+      <ul class="bh-rows">${gs.length ? rows(tt, max) : ''}</ul><p class="bh-foot">${esc(footFor(gs, gdSpan))}</p></div>`).join('');
+  }
+  let gdWired = false;
+  function wireGD() {
+    if (gdWired) return;
+    const all = Object.values(D.teams).flatMap((t: any) => t.parts as GameParts[]).map((g) => g[0]).sort();
+    if (!all.length) { document.getElementById('gd')!.hidden = true; return; }
+    const host = document.getElementById('tc-gd-pick')!;
+    host.innerHTML = pickerHtml('tc-gdp');
+    gdWired = true;
+    wirePicker(host.firstElementChild as HTMLElement, all[0], all[all.length - 1], (s) => {
+      gdSpan = s;
+      if (ids[0] && ids[1]) { const [pa, pb] = paints(ids[0], ids[1]); drawGD(ids[0], ids[1], pa, pb); }
+    });
+  }
+
+  // ---------------------------------------------------------------- game by game
+  const NS = 'http://www.w3.org/2000/svg';
+  type Pt = { i: number; v: number; g: G };
+  function series(a: string, kind: string, szn: 'now' | 'last'): Pt[] {
+    const gs = szn === 'now' ? thisSeason(a) : lastSeason(a);
+    let pts = 0, diff = 0;
+    return gs.map((g, i) => {
+      const r = res(g);
+      pts += r === 'W' ? 2 : r === 'OT' ? 1 : 0;
+      diff += g[3] - g[4];
+      const v = kind === 'pts' ? pts : kind === 'diff' ? diff : share(gs.slice(Math.max(0, i + 1 - D.window), i + 1));
+      return { i: i + 1, v: v as number, g };
+    }).filter((p, i) => kind !== 'share' || (i >= 2 && p.v != null));
+  }
+  let chartState: any = null;
+  function drawChart(a: string, b: string, pa: string, pb: string) {
+    const svg = document.getElementById('tc-svg') as unknown as SVGSVGElement;
+    const kind = (document.getElementById('tc-kind') as HTMLSelectElement).value;
+    const szn = (document.getElementById('tc-szn') as HTMLSelectElement).value as 'now' | 'last';
+    const sa = series(a, kind, szn), sb = series(b, kind, szn);
+    const W = Math.round(Math.max(300, svg.clientWidth || 760)), narrow = W < 560, H = narrow ? 230 : 280;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.style.height = `${H}px`;
+    svg.replaceChildren();
+    const key = document.getElementById('tc-key')!, read = document.getElementById('tc-read')!;
+    const what = kind === 'share' ? `share of the 5-on-5 chances over ten games` : kind === 'pts' ? 'points' : 'goal difference';
+    svg.setAttribute('aria-label', `${T(a).place} and ${T(b).place}: ${what}, game by game, ${szn === 'now' ? 'this season' : 'last season'}`);
+    if (!sa.length && !sb.length) { read.textContent = szn === 'now' ? 'No games yet this season.' : 'No games last season.'; key.innerHTML = ''; chartState = null; return; }
+    const n = Math.max(82, sa.length ? sa[sa.length - 1].i : 0, sb.length ? sb[sb.length - 1].i : 0);
+    const shown = Math.max(sa.length ? sa[sa.length - 1].i : 0, sb.length ? sb[sb.length - 1].i : 0);
+    const N = szn === 'now' ? Math.min(n, Math.max(20, Math.ceil(shown * 1.15))) : n;
+    const vals = [...sa, ...sb].map((p) => p.v);
+    let lo: number, hi: number;
+    if (kind === 'share') { lo = Math.min(35, Math.floor(Math.min(...vals) / 5) * 5); hi = Math.max(65, Math.ceil(Math.max(...vals) / 5) * 5); }
+    else if (kind === 'pts') { lo = 0; hi = Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10); }
+    else { const m = Math.max(5, Math.ceil(Math.max(...vals.map(Math.abs)) / 5) * 5); lo = -m; hi = m; }
+    const L = 40, R = 14, Tp = 10, B = 26;
+    const x = (i: number) => L + ((W - L - R) * (i - 1)) / Math.max(1, N - 1);
+    const y = (v: number) => Tp + ((H - Tp - B) * (hi - v)) / (hi - lo);
+    const el = (tag: string, attrs: Record<string, string | number>, parent: Element = svg) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); parent.append(e); return e; };
+    // Gridlines and labels: a few round values, with the reference (50% or zero) dotted.
+    const step = kind === 'share' ? 5 : kind === 'pts' ? (hi > 80 ? 20 : 10) : (hi > 20 ? 10 : 5);
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      const ref = (kind === 'share' && v === 50) || (kind === 'diff' && v === 0);
+      el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: ref ? 'tc-ref' : 'tc-grid' });
+      const t = el('text', { x: L - 6, y: y(v) + 4, class: 'tc-ax', 'text-anchor': 'end' });
+      t.textContent = kind === 'share' ? `${v}%` : kind === 'diff' ? sgn0(v) : String(v);
+    }
+    for (const gN of [1, 20, 40, 60, 82].filter((v) => v <= N)) {
+      const t = el('text', { x: x(gN), y: H - 6, class: 'tc-ax', 'text-anchor': gN === 1 ? 'start' : 'middle' });
+      t.textContent = gN === 1 ? 'Game 1' : String(gN);
+    }
+    const line = (s: Pt[], c: string) => {
+      if (!s.length) return;
+      el('path', { d: s.map((p, k) => `${k ? 'L' : 'M'}${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(''), class: 'tc-line', style: `--team:${c}` });
+      const lp = s[s.length - 1];
+      el('circle', { cx: x(lp.i), cy: y(lp.v), r: 4, class: 'tc-end', style: `--team:${c}` });
+    };
+    line(sb, pb); line(sa, pa);
+    const cursor = el('line', { x1: 0, x2: 0, y1: Tp, y2: H - B, class: 'tc-cur' }) as SVGLineElement;
+    cursor.style.display = 'none';
+    const da = el('circle', { r: 5, class: 'tc-hov', style: `--team:${pa}` }), db = el('circle', { r: 5, class: 'tc-hov', style: `--team:${pb}` });
+    (da as SVGElement).style.display = (db as SVGElement).style.display = 'none';
+    const fmtV = (v: number) => (kind === 'share' ? pct0(v) : kind === 'diff' ? sgn0(v) : `${v} ${v === 1 ? 'point' : 'points'}`);
+    const said = (g: G) => `${res(g) === 'W' ? 'won' : 'lost'} ${g[3]}–${g[4]} ${where('', g)}${g[5] !== 'REG' ? ` (${g[5]})` : ''}, ${day(g[0], false)}`;
+    const summary = () => {
+      const la = sa[sa.length - 1], lb = sb[sb.length - 1];
+      const part = (t: string, p: Pt | undefined, c: string) => p ? `<span style="--team:${c}"><i></i><b>${esc(T(t).nick)}</b> ${fmtV(p.v)} <small>after ${p.g ? (kind === 'share' ? `game ${p.i}` : `${p.i} games`) : ''}</small></span>` : '';
+      read.innerHTML = part(a, la, pa) + part(b, lb, pb);
+    };
+    summary();
+    const at = (s: Pt[], i: number) => s.find((p) => p.i === i) ?? null;
+    const move = (ev: PointerEvent) => {
+      const r = svg.getBoundingClientRect();
+      const px = ((ev.clientX - r.left) / r.width) * W;
+      const i = Math.max(1, Math.min(shown, Math.round(1 + ((px - L) / (W - L - R)) * (N - 1))));
+      const pA = at(sa, i), pB = at(sb, i);
+      if (!pA && !pB) return;
+      cursor.style.display = '';
+      cursor.setAttribute('x1', String(x(i))); cursor.setAttribute('x2', String(x(i)));
+      for (const [dot, p] of [[da, pA], [db, pB]] as const) {
+        (dot as SVGElement).style.display = p ? '' : 'none';
+        if (p) { dot.setAttribute('cx', String(x(p.i))); dot.setAttribute('cy', String(y(p.v))); }
+      }
+      const part = (t: string, p: Pt | null, c: string) => p ? `<span style="--team:${c}"><i></i><b>${esc(T(t).nick)}</b> ${fmtV(p.v)} <small>game ${i}: ${esc(said(p.g))}</small></span>` : '';
+      read.innerHTML = part(a, pA, pa) + part(b, pB, pb);
+    };
+    svg.onpointermove = move;
+    svg.onpointerdown = move;
+    svg.onpointerleave = () => { cursor.style.display = 'none'; (da as SVGElement).style.display = (db as SVGElement).style.display = 'none'; summary(); };
+    key.innerHTML = kind === 'share'
+      ? `<span class="k-line">Ten-game share</span><span class="k-ref">Even (50%)</span>`
+      : kind === 'diff' ? `<span class="k-line">Goals for minus against, running total</span><span class="k-ref">Even</span>` : `<span class="k-line">Points, running total</span>`;
+    chartState = { a, b, pa, pb };
+  }
+
+  // ---------------------------------------------------------------- last ten
+  function drawL10(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-l10')!;
+    const band: [number, number] = D.band ?? [-4.4, 4.3];
+    box.innerHTML = [[a, pa], [b, pb]].map(([t, c]) => {
+      const all = thisSeason(t), gs = all.slice(-D.window);
+      if (!gs.length) return `<div class="card lt" style="--team:${c}"><h3 class="lt-h"><span class="lt-name"><i class="lt-dot"></i>${esc(T(t).nick)}</span></h3><p class="note">No games yet this season.</p></div>`;
+      const r = record(gs), sh = share(gs), ssn = share(all);
+      const xf = gs.reduce((s, g) => s + g[6], 0), xa = gs.reduce((s, g) => s + g[7], 0);
+      const gap = sh != null && ssn != null ? sh - ssn : 0;
+      const word = all.length >= 20 && sh != null && (gap > band[1] ? `up from ${pct0(ssn!)} over the season` : gap < band[0] ? `down from ${pct0(ssn!)} over the season` : null);
+      const strip = gs.map((g) => {
+        const x = res(g), lab = x === 'OT' ? (g[5] === 'SO' ? 'SO' : 'OT') : x;
+        const tip = `${day(g[0])}, ${where(t, g)}: ${x === 'W' ? 'won' : 'lost'} ${g[3]}–${g[4]}${g[5] !== 'REG' ? ` in ${g[5] === 'OT' ? 'overtime' : 'a shootout'}` : ''}${g[9] ? '. Open the post-game page.' : ''}`;
+        const href = recapHref(g[9]);
+        return href ? `<li class="r-${x.toLowerCase()}"><a href="${href}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${lab}</a></li>` : `<li class="r-${x.toLowerCase()}" tabindex="0" data-tip="${esc(tip)}"><span>${lab}</span></li>`;
+      }).join('');
+      const pp = T(t).pp, pk = T(t).pk, rk = T(t).l10rank;
+      return `<div class="card lt" style="--team:${c}">
+        <h3 class="lt-h"><span class="lt-name"><i class="lt-dot"></i>${esc(T(t).nick)}, last ${gs.length}</span> <strong>${r.w}-${r.l}-${r.otl}</strong></h3>
+        <ol class="lt-games" aria-label="${esc(T(t).nick)} results, oldest first">${strip}</ol>
+        <table class="stbl lt-t"><tbody>
+          <tr><th><span class="term" tabindex="0" data-tip="Goals for minus goals against over these games, all situations.">Goal difference</span></th><td class="v">${sgn0(r.gf - r.ga)}</td><td class="n">${r.gf}–${r.ga}</td></tr>
+          ${sh != null ? `<tr><th><span class="term" tabindex="0" data-tip="Expected goals for minus against at 5-on-5 over these games, weighted for the score and home ice: how the chances went, whatever the goalies did.${rk ? ` Their share of them ranks ${ordinal(rk)} of 32 teams over their last ten.` : ''}">Expected goal difference</span></th><td class="v">${sgn1(xf - xa)}</td><td class="n">${pct0(sh)} of chances${rk ? `, ${ordinal(rk)}` : ''}</td></tr>` : ''}
+          ${pp && gs.length === D.window ? `<tr><th><span class="term" tabindex="0" data-tip="Power-play goals, out of their power plays, over these games (the league’s own counts).">Power play</span></th><td class="v">${pp[1] ? pct0((100 * pp[0]) / pp[1]) : '–'}</td><td class="n">${pp[0]} of ${pp[1]}</td></tr>` : ''}
+          ${pk && gs.length === D.window ? `<tr><th><span class="term" tabindex="0" data-tip="Times shorthanded over these games that the other team did not score (the league’s own counts).">Penalty kill</span></th><td class="v">${pk[1] ? pct0((100 * (pk[1] - pk[0])) / pk[1]) : '–'}</td><td class="n">${pk[1] - pk[0]} of ${pk[1]}</td></tr>` : ''}
+        </tbody></table>
+        ${word ? `<p class="lt-note">Their share of the 5-on-5 chances is ${word}.</p>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------- head to head
+  function drawH2H(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-h2h')!;
+    const meets = (T(a).games as G[]).filter((g) => g[1] === b);
+    const nowM = meets.filter((g) => g[8] === D.season), lastM = meets.filter((g) => g[8] === D.season - 1);
+    const ahead = (T(a).upcoming as [number, string, string, number, number][]).filter((u) => u[2] === b);
+    const na = T(a).nick, nb = T(b).nick;
+    const series = (gs: G[], when: string) => {
+      if (!gs.length) return '';
+      const r = record(gs);
+      const wb = gs.length - r.w;
+      // Points in the series: the NHL's way of telling who took it, with loser points for overtime.
+      const pA = 2 * r.w + r.otl, pB = 2 * wb + gs.filter((g) => g[3] > g[4] && g[5] !== 'REG').length;
+      const lead = r.w === wb ? `The teams have split ${when === 'this' ? 'the season series so far' : 'last season’s series'}, ${r.w}-${wb}` : `${esc(r.w > wb ? na : nb)} ${when === 'this' ? (ahead.length ? 'lead' : 'won') : 'won'} ${when === 'this' ? 'the season series' : 'last season’s series'} ${Math.max(r.w, wb)}-${Math.min(r.w, wb)}`;
+      return `${lead}${gs.some((g) => g[5] !== 'REG') ? ` (${pA}–${pB} in points)` : ''}.`;
+    };
+    const row = (g: G) => {
+      const x = res(g);
+      const winner = x === 'W' ? a : b;
+      const href = recapHref(g[9]);
+      const sh = share([g]);
+      const score = `<span class="tc-score"><b style="--team:${pa}">${g[3]}</b>–<b style="--team:${pb}">${g[4]}</b>${g[5] !== 'REG' ? ` <small>${g[5]}</small>` : ''}</span>`;
+      return `<tr><th>${day(g[0])}${g[8] !== D.season ? `, ${g[0].slice(0, 4)}` : ''}</th><td class="tc-at">${g[2] ? `in ${esc(T(a).place)}` : `in ${esc(T(b).place)}`}</td>
+        <td class="tc-w"><span class="tc-dot" style="--team:${winner === a ? pa : pb}"></span>${esc(T(winner).nick)}</td><td>${score}</td>
+        <td class="tc-sh">${sh != null ? `<span class="term" tabindex="0" data-tip="${esc(`${na}’ share of the 5-on-5 chances that night, weighted for the score and home ice.`)}">${pct0(sh)}</span>` : ''}</td>
+        <td class="tc-go">${href ? `<a href="${href}">Post-game ›</a>` : ''}</td></tr>`;
+    };
+    const table = (gs: G[], title: string) => gs.length ? `<h3 class="sub">${title}</h3><div class="card tc-tbl"><table class="stbl"><thead><tr><th>Date</th><th class="tc-at">Where</th><th>Won</th><th>Score</th><th class="tc-sh"><span class="tc-dot" style="--team:${pa}"></span>Chances</th><th class="tc-go"></th></tr></thead><tbody>${gs.slice().reverse().map(row).join('')}</tbody></table></div>` : '';
+    // This season's meetings only; last season's stand in when they haven't met yet this season (KJ, 2026-12-13).
+    const both = nowM.length ? nowM : lastM;
+    const span = nowM.length ? 'this season' : 'last season';
+    const tot = both.length ? record(both) : null;
+    const sh = share(both);
+    const tiles = tot ? `<div class="tc-tiles">
+      <div class="card tc-tile"><p class="mini-h">Meetings</p><p class="tc-big">${both.length}</p><p class="tc-small">${span}</p></div>
+      <div class="card tc-tile"><p class="mini-h">Wins</p><p class="tc-big"><b style="--team:${pa}">${tot.w}</b>–<b style="--team:${pb}">${both.length - tot.w}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>
+      <div class="card tc-tile"><p class="mini-h">Goals</p><p class="tc-big"><b style="--team:${pa}">${tot.gf}</b>–<b style="--team:${pb}">${tot.ga}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>
+      ${sh != null ? `<div class="card tc-tile"><p class="mini-h"><span class="term" tabindex="0" data-tip="Share of the expected goals at 5-on-5 in these games, weighted for the score and home ice.">5-on-5 chances</span></p><p class="tc-big"><b style="--team:${pa}">${pct0(sh)}</b>–<b style="--team:${pb}">${pct0(100 - sh)}</b></p><p class="tc-small">${esc(na)}–${esc(nb)}</p></div>` : ''}
+    </div>` : '';
+    const fmtStart = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`; };
+    const coming = ahead.length ? `<h3 class="sub">Still to come</h3><ul class="tc-ahead">${ahead.map((u) => `<li class="card"><span>${fmtStart(u[1])}</span><span class="tc-at2">in ${esc(u[3] ? T(a).place : T(b).place)}</span>${u[4] ? `<a href="${boot.base}preview/${u[0]}/">Preview ›</a>` : '<span class="tc-soon">Preview closer to the game</span>'}</li>`).join('')}</ul>` : '';
+    const text = nowM.length ? series(nowM, 'this')
+      : lastM.length ? `They haven’t met yet this season. ${series(lastM, 'last')}`
+      : `They haven’t met yet this season or last.`;
+    box.innerHTML = !both.length && !ahead.length
+      ? `<p class="note">${esc(na)} and ${esc(nb)} haven’t played each other in the regular season this season or last, and don’t meet again this season.</p>`
+      : `<p class="tc-text">${text}</p>${tiles}${nowM.length ? table(nowM, sn(D.season)) : table(lastM, sn(D.season - 1))}${coming}`;
+  }
+
+  // ---------------------------------------------------------------- how they play
+  function drawRows(a: string, b: string, pa: string, pb: string) {
+    const box = document.getElementById('tc-rows')!;
+    const rk = (e: any) => (!e ? '–' : e.rawRank ? `<span class="a-adj">${ordinal(e.rank)}</span><span class="a-raw">${ordinal(e.rawRank)}</span>` : ordinal(e.rank));
+    const lane = (t: any, c: string) => {
+      const bl = t?.blend, ss = t?.season;
+      if (!bl && !ss) return `<span class="lane none" style="--team:${c}"></span>`;
+      const bb = bl ?? ss, s2 = ss ?? bl;
+      return `<span class="lane${ss ? '' : ' no-season'}" style="--team:${c};--b:${bb.pct};--blo:${bb.lo};--bhi:${bb.hi};--c:${s2.pct};--clo:${s2.lo};--chi:${s2.hi}"><span class="whisk"></span><span class="dot"></span></span>`;
+    };
+    const say = (t: any, m: 'blend' | 'season', who: string) => {
+      const e = t?.[m];
+      if (!e) return `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> nothing to show yet${m === 'season' ? ' this season' : ''}</span></p>`;
+      return e.rawSay
+        ? `<p class="fpc-line m-${m}"><span class="a-adj"><b>${esc(who)}:</b> ${esc(e.say)}</span><em class="a-adj">${ordinal(e.rank)} of 32</em><span class="a-raw"><b>${esc(who)}:</b> ${esc(e.rawSay)}</span><em class="a-raw">${ordinal(e.rawRank)} of 32</em></p>`
+        : `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> ${esc(e.say)}</span><em>${ordinal(e.rank)} of 32</em></p>`;
+    };
+    const card = (g: string) => `<div class="card fpr-grp"><h3>${g}</h3>${(D.traits as any[]).filter((t) => t.group === g).map((info) => {
+      const ta = T(a).traits[info.key], tb = T(b).traits[info.key];
+      const kind = adjKind(info.key);
+      return `<details class="fpr"${kind ? ` data-adj="${kind}"` : ''}><summary><span class="fpr-name">${esc(info.label)}</span>
+        <span class="fpr-rk">${(['blend', 'season'] as const).map((m) => [[ta, pa, a], [tb, pb, b]].map(([t, c, ab]) => `<span class="t-away r-${m === 'blend' ? 'b' : 's'}" style="--team:${c}">${ab} ${rk((t as any)?.[m])}</span>`).join('')).join('')}</span>
+        <span class="fpr-scale"><span class="fpr-lo">${esc(info.lo)}</span><span class="lanes">${lane(ta, pa)}${lane(tb, pb)}</span><span class="fpr-hi">${esc(info.hi)}</span></span></summary>
+        <div class="fpr-say">${[[ta, pa, a], [tb, pb, b]].map(([t, c, ab]) => `<div class="fpr-side" style="--team:${c}"><i></i>${(t as any)?.note ? `<p class="fpc-line fpr-note"><span><b>${esc(T(ab as string).place)}:</b> ${esc((t as any).note)}</span></p>` : ''}${say(t, 'blend', T(ab as string).place)}${say(t, 'season', T(ab as string).place)}</div>`).join('')}<p class="fpr-tip">${esc(info.tip)}</p></div></details>`;
+    }).join('')}</div>`;
+    // Two by two on a computer: Offense beside Defense, then Tempo and edge beside Special teams (KJ, 2026-12-13).
+    const gs = (D.groups as string[]).filter((g) => (D.traits as any[]).some((t) => t.group === g));
+    box.innerHTML = gs.map((g) => `<div class="fpr-col">${card(g)}</div>`).join('');
+  }
+
+  // ---------------------------------------------------------------- picking
+  const placeWord = (t: any) => `${ordinal(t.div_rank)} in the ${t.div}`;
+  function suggest(a: string | null, b: string | null) {
+    const box = document.getElementById('tc-sugg')!;
+    if (!a || !D) { box.hidden = true; return; }
+    const opts: [string, string][] = [];
+    const next = (T(a).upcoming as any[])[0];
+    if (next) opts.push([next[2], 'next opponent']);
+    // Closest to them in the standings, by points percentage.
+    const near = Object.values(D.teams).filter((t: any) => t.abbr !== a).sort((x: any, y: any) => Math.abs(x.pt_pct - T(a).pt_pct) - Math.abs(y.pt_pct - T(a).pt_pct))[0] as any;
+    if (near && !opts.some(([x]) => x === near.abbr)) opts.push([near.abbr, 'closest in the standings']);
+    const lead = Object.values(D.teams).filter((t: any) => t.div === T(a).div && t.div_rank === 1 && t.abbr !== a)[0] as any;
+    if (lead && !opts.some(([x]) => x === lead.abbr)) opts.push([lead.abbr, 'leads their division']);
+    box.hidden = !opts.length;
+    box.innerHTML = `<span>Try ${esc(T(a).nick)} with:</span>${opts.map(([x, why]) => `<button type="button" class="pill${x === b ? ' on' : ''}" data-ab="${x}" aria-pressed="${x === b}">${esc(T(x).nick)} <small>${why}</small></button>`).join('')}`;
+    box.querySelectorAll<HTMLButtonElement>('.pill').forEach((btn) => btn.addEventListener('click', () => { ids = [a, btn.dataset.ab!]; show(); }));
+  }
+
+  async function show() {
+    D ??= await loadAll;
+    const [a, b] = ids;
+    ia.value = a ?? ''; ib.value = b ?? '';
+    try { history.replaceState(null, '', a ? `#${a}${b ? `-${b}` : ''}` : location.pathname); } catch {}
+    document.getElementById('tc-empty')!.hidden = !!(a && b && D);
+    const body = document.getElementById('tc-body')!;
+    if (!D) { document.getElementById('tc-empty')!.textContent = 'The team numbers didn’t load. Try again in a moment.'; body.hidden = true; return; }
+    suggest(a, b);
+    if (!a || !b || !T(a) || !T(b)) { body.hidden = true; return; }
+    body.hidden = false;
+    const [pa, pb] = paints(a, b);
+    ia.style.setProperty('--team', pa); ib.style.setProperty('--team', pb);
+    document.getElementById('tc-duo')!.innerHTML = [[a, pa], [b, pb]].map(([t, c]) => {
+      const x = T(t);
+      return `<div class="card cmp-who" style="--team:${c}">
+        <h2><i></i><a href="${boot.base}team/${t}/">${esc(x.name)}</a></h2>
+        <p class="cmp-meta"><a class="teampill" href="${boot.base}team/${t}/"><b>${t}</b><span class="sep">·</span>${x.w}-${x.l}-${x.otl}</a><span>${placeWord(x)}</span><span class="tc-lr">${ordinal(x.league_rank)} in the NHL</span></p>
+        ${x.coach ? `<p class="tc-coach">Coach ${esc(x.coach)}</p>` : ''}
+      </div>`;
+    }).join('');
+    const nx = (T(a).upcoming as any[]).find((u) => u[2] === b);
+    const nextEl = document.getElementById('tc-next')!;
+    nextEl.hidden = !nx;
+    if (nx) {
+      const d = new Date(nx[1]);
+      nextEl.innerHTML = `They meet next on ${d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} in ${esc(nx[3] ? T(a).place : T(b).place)}.${nx[4] ? ` <a href="${boot.base}preview/${nx[0]}/">Read the preview ›</a>` : ''}`;
+    }
+    drawTug(a, b, pa, pb);
+    wireGD();
+    drawGD(a, b, pa, pb);
+    drawChart(a, b, pa, pb);
+    drawL10(a, b, pa, pb);
+    drawH2H(a, b, pa, pb);
+    drawRows(a, b, pa, pb);
+  }
+
+  const pick = (sel: HTMLSelectElement, i: 0 | 1) => sel.addEventListener('change', () => {
+    const v = sel.value || null;
+    if (i === 0) {
+      ids = [v, ids[1] === v ? null : ids[1]];
+      if (v && !ids[1] && D) { const nx = (T(v).upcoming as any[])[0]; if (nx) ids = [v, nx[2]]; }
+    } else ids = [ids[0], v === ids[0] ? null : v];
+    show();
+  });
+  pick(ia, 0); pick(ib, 1);
+  document.querySelectorAll<HTMLButtonElement>('[data-yr]').forEach((btn) => btn.addEventListener('click', () => {
+    yr = btn.dataset.yr as 'now' | 'last';
+    document.querySelectorAll('[data-yr]').forEach((x) => { x.setAttribute('aria-pressed', String(x === btn)); x.classList.toggle('on', x === btn); });
+    if (ids[0] && ids[1] && D) { const [pa, pb] = paints(ids[0], ids[1]); drawTug(ids[0], ids[1], pa, pb); }
+  }));
+  const redraw = () => { if (chartState) drawChart(chartState.a, chartState.b, chartState.pa, chartState.pb); };
+  document.getElementById('tc-kind')!.addEventListener('change', redraw);
+  document.getElementById('tc-szn')!.addEventListener('change', redraw);
+  let rt = 0;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = window.setTimeout(redraw, 150); });
+
+  // Open on the clubs in the address; with one, beside its next opponent; with none, the visitor's own team and its
+  // next opponent; with no team picked, wait for a choice.
+  const [h0, h1] = location.hash.slice(1).toUpperCase().split('-').map((x) => (known.has(x) ? x : null));
+  let mine: string | null = null;
+  try { mine = localStorage.getItem('lc-team'); } catch {}
+  const first = h0 ?? (mine && known.has(mine) ? mine : null);
+  loadAll.then((d) => {
+    D = d;
+    const nx = first && d ? (d.teams[first]?.upcoming ?? [])[0] : null;
+    ids = [first, h1 ?? (nx ? nx[2] : null)];
+    show();
+  });
+</script>
+
+<style is:global>
+  /* Shared with the player Compare page (players/compare.astro): suggestions, name cards and the tug of war. */
+  .cmp-sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font: 400 14px var(--ui); color: var(--ink-2); }
+  .cmp-sugg[hidden] { display: none; }
+  .cmp-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 26px; }
+  .cmp-who { display: grid; gap: 8px; align-content: start; min-width: 0; }
+  .cmp-who h2 { display: flex; align-items: center; gap: 10px; font: 700 26px/1.1 var(--display); }
+  .cmp-who h2 i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--team); }
+  .cmp-who h2 a { color: inherit; }
+  .cmp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font: 400 14px var(--ui); color: var(--ink-2); }
+  .cmp-yr { display: flex; gap: 6px; margin-bottom: 12px; }
+  .cmp-page .tug { display: grid; gap: 14px; }
+  .cmp-page .tug .tug-head { display: flex; justify-content: space-between; font: 600 14px var(--ui); }
+  .cmp-page .tug .tug-head span { display: inline-flex; align-items: center; gap: 7px; }
+  .cmp-page .tug .tug-head i { width: 10px; height: 10px; border-radius: 50%; background: var(--team); }
+  .cmp-page .tug .tug-row { display: grid; gap: 6px; }
+  .cmp-page .tug .tug-top { display: grid; grid-template-columns: 5em 1fr 5em; align-items: baseline; font: 500 14px var(--ui); color: var(--ink-2); }
+  .cmp-page .tug .tug-top > span { justify-self: center; text-align: center; }
+  .cmp-page .tug .tug-top strong { font: 700 20px var(--display); color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cmp-page .tug .tug-top strong:last-child { text-align: right; }
+  .cmp-page .tug .rope { position: relative; display: flex; gap: 3px; height: 10px; }
+  .cmp-page .tug .rope b { flex: var(--g) 1 0; min-width: 4px; border-radius: 5px; background: var(--team); transition: flex-grow 1s cubic-bezier(0.3, 0.9, 0.25, 1); }
+  .cmp-page .tug .rope::after { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--ink-3); opacity: 0.6; }
+  @media (prefers-reduced-motion: reduce) { .tug .rope b { transition: none; } }
+  @media (max-width: 560px) {
+    .cmp-duo { gap: 8px; }
+    .cmp-duo .card { padding: 14px; }
+    .cmp-who h2 { font-size: 19px; align-items: flex-start; }
+    .cmp-who h2 i { margin-top: 5px; }
+    .cmp-age { display: none; }
+  }
+
+  .tcmp .ptabs { margin-top: 14px; }
+  .tcmp .lede { margin-top: 18px; }
+  .tcmp .cmp-pick select { border-bottom-color: var(--team, var(--ink-3)); }
+  .tcmp .cmp-sugg small { font-weight: 400; color: var(--ink-3); margin-left: 4px; }
+  .tcmp .cmp-sugg .pill.on small { color: inherit; opacity: 0.75; }
+  .tcmp #tc-empty { margin-top: 18px; }
+  .tcmp #tc-empty[hidden] { display: none; }
+  .tc-coach { font: 400 14px var(--ui); color: var(--ink-3); }
+  .tc-next { margin: 14px 0 0; font: 400 18px/1.5 var(--body); color: var(--ink-2); }
+  .tc-next[hidden] { display: none; }
+  .tc-next a { font: 600 15px var(--ui); margin-left: 4px; }
+  .tc-gp { font: 400 13px var(--ui); color: var(--ink-3); text-align: center; margin-top: -6px; }
+  .tc-pick { margin-top: 0; }
+  .tc-gd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .tc-gd .lt-h { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font: 600 20px/1.3 var(--ui); }
+  .tc-gd .lt-name { display: flex; align-items: center; gap: 8px; }
+  .tc-gd .lt-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--team); }
+  .tc-gd .bh-card { padding: 22px 24px; }
+  @media (max-width: 900px) { .tc-gd { grid-template-columns: 1fr; } }
+  .tc-chart { display: grid; gap: 10px; }
+  .tc-read { display: flex; flex-wrap: wrap; gap: 4px 22px; min-height: 2.6em; font: 400 14px/1.35 var(--ui); color: var(--ink-2); }
+  .tc-read > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+  .tc-read i { width: 10px; height: 10px; border-radius: 50%; background: var(--team); align-self: center; }
+  .tc-read b { font-weight: 700; color: var(--ink); }
+  .tc-read small { font-size: 13px; color: var(--ink-3); flex-basis: 100%; padding-left: 16px; }
+  #tc-svg { display: block; width: 100%; touch-action: pan-y; }
+  #tc-svg .tc-grid { stroke: var(--rule); stroke-width: 1; }
+  #tc-svg .tc-ref { stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 2 4; }
+  #tc-svg .tc-ax { font: 500 11px var(--ui); fill: var(--ink-3); }
+  #tc-svg .tc-line { fill: none; stroke: var(--team); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+  #tc-svg .tc-end { fill: var(--team); }
+  #tc-svg .tc-cur { stroke: var(--ink-3); stroke-width: 1; }
+  #tc-svg .tc-hov { fill: var(--sheet); stroke: var(--team); stroke-width: 2.5; }
+  .tc-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 400 13px var(--ui); color: var(--ink-3); }
+  .tc-key span { display: inline-flex; align-items: center; gap: 7px; }
+  .tc-key .k-line::before { content: ''; width: 18px; height: 3px; border-radius: 2px; background: var(--ink-2); }
+  .tc-key .k-ref::before { content: ''; width: 18px; height: 0; border-top: 1.5px dotted var(--ink-3); }
+  /* Last ten: the preview's "Lately" cards, built from the same parts. */
+  .tc-l10 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .tc-l10 .lt { min-width: 0; display: grid; gap: 12px; align-content: start; }
+  .tc-l10 p { margin: 0; }
+  .tc-l10 .lt-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font: 600 20px/1.3 var(--ui); color: var(--ink); }
+  .tc-l10 .lt-name { display: flex; align-items: center; gap: 8px; }
+  .tc-l10 .lt-h strong { font-weight: 700; }
+  .tc-l10 .lt-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--team); flex: none; }
+  .tc-l10 .lt-games { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0; }
+  .tc-l10 .lt-games li { flex: 1 1 0; max-width: 30px; height: 22px; border-radius: 6px; display: grid; font: 700 10.5px var(--ui); letter-spacing: 0.03em; }
+  .tc-l10 .lt-games li > * { display: grid; place-items: center; color: inherit; text-decoration: none; border-radius: inherit; }
+  .tc-l10 .lt-games li > span { cursor: default; }
+  .tc-l10 .lt-games a:hover { outline: 2px solid var(--ink-3); outline-offset: 1px; }
+  .tc-l10 .lt-games .r-w { background: var(--team); color: var(--sheet); }
+  .tc-l10 .lt-games .r-ot { box-shadow: inset 0 0 0 1.5px var(--team); color: var(--team); }
+  .tc-l10 .lt-games .r-l { background: var(--track); color: var(--ink-3); }
+  .tc-l10 .lt-t { width: 100%; }
+  .tc-l10 .lt-t tbody th { font-weight: 400; color: var(--ink-2); white-space: normal; }
+  .tc-l10 .lt-t .v { font-weight: 700; color: var(--ink); }
+  .tc-l10 .lt-t .n { color: var(--ink-3); text-align: right; }
+  .tc-l10 .lt-t tbody tr:first-child { border-top: 0; }
+  .tc-l10 .lt-note { font: 400 14px/1.4 var(--ui); color: var(--ink-3); }
+  /* Head to head */
+  .tc-text { font: 400 18px/1.55 var(--body); color: var(--ink-2); margin: 0 0 16px; }
+  .tc-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+  .tc-tile { display: grid; gap: 4px; align-content: start; padding: 14px 16px; }
+  .tc-tile p { margin: 0; }
+  .tc-big { font: 700 26px/1.1 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
+  .tc-big b, .tc-score b { color: var(--team); }
+  .tc-small { font: 400 13px var(--ui); color: var(--ink-3); }
+  .tc-tbl { overflow-x: auto; }
+  .tc-tbl .stbl { width: 100%; }
+  .tc-tbl tbody th { font-weight: 500; color: var(--ink); }
+  .tc-tbl td.tc-w, .tc-tbl td.tc-at { text-align: left; }
+  .tc-tbl thead .tc-at { text-align: left; }
+  .tc-tbl thead th:nth-child(3) { text-align: left; }
+  .tc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--team); margin-right: 6px; vertical-align: 1px; }
+  .tc-score { font: 600 15px var(--ui); white-space: nowrap; }
+  .tc-score small { font: 600 11px var(--ui); color: var(--ink-3); letter-spacing: 0.05em; }
+  .tc-go a { font: 600 14px var(--ui); white-space: nowrap; }
+  .tc-ahead { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
+  .tc-ahead li { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 12px 16px; font: 500 15px var(--ui); color: var(--ink); }
+  .tc-ahead .tc-at2 { color: var(--ink-2); font-weight: 400; }
+  .tc-ahead a { margin-left: auto; font-weight: 600; }
+  .tc-ahead .tc-soon { margin-left: auto; font: 400 13px var(--ui); color: var(--ink-3); }
+  #tc-rows .lane.none::before { opacity: 0.5; }
+  @media (max-width: 900px) { .tc-l10 { grid-template-columns: 1fr; } }
+  @media (max-width: 719px) {
+    .tc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tc-tbl .tc-at, .tc-tbl .tc-sh { display: none; }
+  }
+  @media (max-width: 560px) {
+    .tcmp .cmp-pick select { max-width: 100%; }
+    .tc-lr, .tc-coach { display: none; }
+    .tc-big { font-size: 22px; }
+  }
+</style>
