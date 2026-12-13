@@ -75,7 +75,7 @@ def team_form(g: pl.DataFrame, team: str, band: list[float]) -> dict | None:
     season = _share(mine["xgf_adj"].sum(), mine["xga_adj"].sum())
     gap = None if now is None or season is None else round(now - season, 1)
     word = "usual" if gap is None or mine.height < 2 * N or band[0] <= gap <= band[1] else ("better" if gap > 0 else "worse")
-    out = {"n": len(rows), "games": [{"date": r["date"], "opp": r["opp"], "home": r["home"], "gf": r["gf"], "ga": r["ga"],
+    out = {"n": len(rows), "games": [{"id": int(r["game_id"]), "date": r["date"], "opp": r["opp"], "home": r["home"], "gf": r["gf"], "ga": r["ga"],
                                       "end": r["end"], "res": x} for r, x in zip(rows, res)],
            "record": {"w": res.count("W"), "l": res.count("L"), "otl": res.count("OT"),
                       "gf": int(last["gf"].sum()), "ga": int(last["ga"].sum())},

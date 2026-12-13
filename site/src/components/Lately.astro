@@ -6,10 +6,11 @@
 import { fullName, playerHref } from '../lib/playerLinks';
 import { ordinal } from '../lib/traits';
 import teamsData from '../../public/data/teams.json';
+import recapIndex from '../../public/data/recaps/index.json';
 
 export type Form = {
   n: number;
-  games: { date: string; opp: string; home: boolean; gf: number; ga: number; end: string; res: 'W' | 'L' | 'OT' }[];
+  games: { id?: number; date: string; opp: string; home: boolean; gf: number; ga: number; end: string; res: 'W' | 'L' | 'OT' }[];
   record: { w: number; l: number; otl: number; gf: number; ga: number };
   chances: { now: number | null; season: number | null; gap: number | null; word: 'usual' | 'better' | 'worse'; season_games: number; xgf?: number; xga?: number; rank?: number | null; of?: number };
   pp?: [number, number];
@@ -31,6 +32,15 @@ const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}
 const chanceWord = (c: Form['chances']) =>
   c.word === 'better' ? `up from ${pct(c.season!)} over the season` : c.word === 'worse' ? `down from ${pct(c.season!)} over the season` : null;
 const teams = order.filter((a) => lately[a]);
+// Each game in the strip opens its post-game page (KJ, 2026-12-13). Snapshots saved before games carried their id
+// are matched on date and clubs; a game with no post-game page yet stays a plain chip.
+const base = import.meta.env.BASE_URL;
+const recaps = new Map(recapIndex.games.map((x) => [`${x.date} ${x.away} ${x.home}`, x.id]));
+const recapIds = new Set(recapIndex.games.map((x) => x.id));
+const recapOf = (team: string, g: Form['games'][number]) => {
+  const id = g.id != null && recapIds.has(g.id) ? g.id : recaps.get(g.home ? `${g.date} ${g.opp} ${team}` : `${g.date} ${team} ${g.opp}`);
+  return id != null ? `${base}recap/${id}/` : null;
+};
 ---
 {stakes && <p class="lt-stakes"><span class="mini-h">Standings</span> {stakes}</p>}
 {teams.length === 2 && (
@@ -45,7 +55,13 @@ const teams = order.filter((a) => lately[a]);
         <div class={`card lt t-${sides[a]}`}>
           <h3 class="lt-h"><span class="lt-name"><i class="lt-dot"></i>{nick(a)}, last {f.n}</span> <strong>{f.record.w}-{f.record.l}-{f.record.otl}</strong></h3>
           <ol class="lt-games" aria-label={`${nick(a)} results, oldest first`}>
-            {f.games.map((g) => <li class={`r-${g.res.toLowerCase()}`} tabindex="0" data-tip={gameTip(g)}><span>{g.res === 'OT' ? (g.end === 'SO' ? 'SO' : 'OT') : g.res}</span></li>)}
+            {f.games.map((g) => {
+              const label = g.res === 'OT' ? (g.end === 'SO' ? 'SO' : 'OT') : g.res;
+              const href = recapOf(a, g);
+              return href
+                ? <li class={`r-${g.res.toLowerCase()}`}><a href={href} data-tip={`${gameTip(g)}. Open the post-game page.`} aria-label={gameTip(g)}>{label}</a></li>
+                : <li class={`r-${g.res.toLowerCase()}`} tabindex="0" data-tip={gameTip(g)}><span>{label}</span></li>;
+            })}
           </ol>
           <table class="stbl lt-t">
             <tbody>
@@ -86,6 +102,11 @@ const teams = order.filter((a) => lately[a]);
   .lt-games { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0; }
   .lt-games li { flex: 1 1 0; max-width: 30px; height: 22px; border-radius: 6px; display: grid; place-items: center;
     font: 700 10.5px var(--ui); letter-spacing: 0.03em; cursor: default; }
+  .lt-games a { display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; color: inherit;
+    text-decoration: none; cursor: pointer; }
+  .lt-games a:hover, .lt-games a:focus-visible { box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 22%, transparent); }
+  :global(html.motion) .lt-games a { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+  :global(html.motion) .lt-games a:hover, :global(html.motion) .lt-games a:focus-visible { transform: translateY(-2px); }
   .lt-games .r-w { background: var(--team); color: var(--sheet); }
   .lt-games .r-ot { box-shadow: inset 0 0 0 1.5px var(--team); color: var(--team); }
   .lt-games .r-l { background: var(--track); color: var(--ink-3); }
