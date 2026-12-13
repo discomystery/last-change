@@ -44,7 +44,7 @@ export const shortDay = (d: string) => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8,
 
 /** The stretch picker's markup: "Over [the whole season / the last 10 games / the last [N] games / every game since [date]]". */
 export const pickerHtml = (id: string) => `<div class="pick gd-pick" id="${id}"><span>Over</span>
-  <select data-gd="kind" aria-label="Which games to add up"><option value="season">the whole season</option><option value="10">the last 10 games</option><option value="n">the last …</option><option value="since">every game since …</option></select>
+  <select data-gd="kind" aria-label="Which games to add up"><option value="season">the whole season</option><option value="10">the last 10 games</option><option value="n">the last</option><option value="since">every game since</option></select>
   <span class="gd-n" hidden><input type="number" data-gd="n" min="1" max="82" step="1" value="20" inputmode="numeric" aria-label="Number of games" /> games</span>
   <span class="gd-d" hidden><input type="date" data-gd="date" aria-label="First game to count" /></span></div>`;
 
