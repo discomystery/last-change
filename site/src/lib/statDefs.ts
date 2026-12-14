@@ -25,6 +25,15 @@ export const QUAL = {
   fo: (r: Row, gp: number) => r.fow + r.fol >= Math.min(100, 2 * gp),
   gs: (r: Row, gp: number) => r.gs >= Math.min(10, Math.ceil(gp / 3)),
   games: (r: Row, gp: number) => r.gp >= Math.min(20, Math.ceil(gp / 2)),
+  // Rates per 60 minutes, by the ice time in that situation (KJ, 2026-12-14), so a few minutes can't lead a list.
+  ice: (r: Row, gp: number) => r.toit >= 60 * Math.min(500, 10 * gp),
+  ev: (r: Row, gp: number) => r.evtoit >= 60 * Math.min(400, 8 * gp),
+  pp: (r: Row, gp: number) => r.pptoit >= 60 * Math.min(60, 1.5 * gp),
+  sh: (r: Row, gp: number) => r.shtoit >= 60 * Math.min(50, gp),
+};
+/** The ice time a rate needs before it is ranked, in minutes, given the most games any club has played. */
+export const RATE_MIN: Record<string, (gp: number) => number> = {
+  ice: (gp) => Math.min(500, 10 * gp), ev: (gp) => Math.min(400, 8 * gp), pp: (gp) => Math.min(60, Math.ceil(1.5 * gp)), sh: (gp) => Math.min(50, gp),
 };
 const build = (list: Raw[]): Record<string, Stat> => Object.fromEntries(list.map((s) => [s.key, { ...s, fmt: FMT[s.f] }]));
 
@@ -57,6 +66,14 @@ export const SKATER: Record<string, Stat> = build([
   { key: 'tk', short: 'TK', name: 'Takeaways', tip: 'Times he took the puck from an opponent, as recorded.', f: 'num' },
   { key: 'gv', short: 'GV', name: 'Giveaways', tip: 'Times he gave the puck away under no pressure, as recorded.', f: 'num', low: true },
   // Ours, not the league's (pipeline/metrics/war.py): the only column on the Leaders page the NHL doesn't publish.
+  // Rates per 60 minutes of ice time (KJ, 2026-12-14: at-a-glance scoring for the time a player gets).
+  { key: 'p60', short: 'P/60', name: 'Points per 60', tip: 'Points for every 60 minutes he plays, all situations: his points divided by his ice time, times 60. Fairer than totals between players who get very different ice time. Ranked only with 500 minutes (or 10 a game for a season under way).', f: 'dec2', q: 'ice' },
+  { key: 'g60', short: 'G/60', name: 'Goals per 60', tip: 'Goals for every 60 minutes he plays, all situations. Ranked like points per 60.', f: 'dec2', q: 'ice' },
+  { key: 'a60', short: 'A/60', name: 'Assists per 60', tip: 'Assists for every 60 minutes he plays, all situations. Ranked like points per 60.', f: 'dec2', q: 'ice' },
+  { key: 's60', short: 'S/60', name: 'Shots on goal per 60', tip: 'Shots on goal for every 60 minutes he plays, all situations. Ranked like points per 60.', f: 'dec1', q: 'ice' },
+  { key: 'evp60', short: 'EVP/60', name: 'Even-strength points per 60', tip: 'Points at even strength (5-on-5, 4-on-4, 3-on-3) for every 60 minutes he plays at even strength. Ranked only with 400 even-strength minutes (or 8 a game for a season under way).', f: 'dec2', q: 'ev' },
+  { key: 'ppp60', short: 'PPP/60', name: 'Power-play points per 60', tip: 'Power-play points for every 60 minutes he plays on the power play. Ranked only with 60 power-play minutes (or a minute and a half a game for a season under way).', f: 'dec2', q: 'pp' },
+  { key: 'shp60', short: 'SHP/60', name: 'Shorthanded points per 60', tip: 'Shorthanded points for every 60 minutes he plays on the penalty kill. Ranked only with 50 shorthanded minutes (or a minute a game for a season under way).', f: 'dec2', q: 'sh' },
   { key: 'war', short: 'WAR', name: 'Wins above replacement', tip: 'Our own estimate, not an NHL stat: how many wins his season has been worth compared with a fill-in from the bottom of a roster, from his 5-on-5 creating and preventing ratings, his power-play impact and the penalties he draws and takes. It counts up through the season, so more games and more ice time mean more.', f: 'dec2' },
 ]);
 

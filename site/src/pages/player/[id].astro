@@ -19,6 +19,8 @@ import PlayerValue from '../../components/PlayerValue.astro';
 import PlayerReport from '../../components/PlayerReport.astro';
 import PlayerGames from '../../components/PlayerGames.astro';
 import PlayerStats from '../../components/PlayerStats.astro';
+import PlayerRates from '../../components/PlayerRates.astro';
+import { lines as statLines } from '../../lib/stats';
 import RecordBook from '../../components/RecordBook.astro';
 import { ledgerOf } from '../../lib/ledger';
 import SharePlayer from '../../components/SharePlayer.astro';
@@ -152,7 +154,9 @@ const shadeBy = (areas: Record<string, Area>) => {
   return (a: Area) => Math.sqrt(a.share / top);
 };
 const hasLine = !!ledgerOf(p.id)?.rows.length;
-const nav = isG && !g ? [] : isG ? [['role', 'Role'], ['card', 'Card'], ['faced', 'Shots']] : !s.traits ? [] : [['role', 'Role'], ...((p as any).war ? [['value', 'Value']] : []), ...(p.carries ? [['carries', 'Offense']] : []), ...(cardsFor(p.id, p.team).length ? [['counted', 'Responsibilities'], ['recent', 'Recent']] : []), ['standout', 'Strengths'], ['ratings', 'Ratings'], ['shots', 'Shots'], ['edge', 'Skating']]
+// Scoring per 60 (PlayerRates) needs his official line with ice time this season or last.
+const hasRates = !isG && statLines('skaters', p.id).some((x) => x.row.p60 !== undefined && x.row.toit);
+const nav = isG && !g ? [] : isG ? [['role', 'Role'], ['card', 'Card'], ['faced', 'Shots']] : !s.traits ? [] : [['role', 'Role'], ...(hasRates ? [['rates', 'Per 60']] : []), ...((p as any).war ? [['value', 'Value']] : []), ...(p.carries ? [['carries', 'Offense']] : []), ...(cardsFor(p.id, p.team).length ? [['counted', 'Responsibilities'], ['recent', 'Recent']] : []), ['standout', 'Strengths'], ['ratings', 'Ratings'], ['shots', 'Shots'], ['edge', 'Skating']]
 // Season line: full words on wide screens, hockey's usual abbreviations on phones.
 const cols: [string, string, string?][] = [['Games', 'GP'], ['Goals', 'G'], ['Assists', 'A'], ['Points', 'P'], ['Shots', 'SOG'], ['Ice time', 'TOI', 'Average ice time per game, all situations.']];
 const statRow = (x: any) => (isG ? null : x);
@@ -323,6 +327,7 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
         </Section>
         )}
 
+        {hasRates && <PlayerRates id={p.id} pos={p.pos} name={p.name} />}
         <PlayerValue p={p} place={team?.place ?? p.team} />
         <PlayerLoad p={p} place={team?.place ?? p.team} moved={(p as Skater).moved_from ? (teams.find((t) => t.abbr === (p as Skater).moved_from)?.place ?? (p as Skater).moved_from) : undefined} />
         <PlayerReport p={p} place={team?.place ?? p.team} />

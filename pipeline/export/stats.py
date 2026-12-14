@@ -18,7 +18,8 @@ from pipeline.metrics import war
 OUT = SITE_DATA / "stats"
 
 SKATER = ["id", "name", "team", "pos", "gp", "g", "a", "p", "pm", "pim", "ppg", "ppp", "shg", "shp", "evg", "evp", "gwg", "otg",
-          "s", "spct", "toi", "evtoi", "pptoi", "shtoi", "shifts", "tps", "fow", "fol", "fopct", "hit", "blk", "tk", "gv", "war"]
+          "s", "spct", "toi", "evtoi", "pptoi", "shtoi", "shifts", "tps", "fow", "fol", "fopct", "hit", "blk", "tk", "gv", "war",
+          "toit", "evtoit", "pptoit", "shtoit", "p60", "g60", "a60", "s60", "evp60", "ppp60", "shp60"]
 GOALIE = ["id", "name", "team", "gp", "gs", "w", "l", "otl", "sa", "sv", "ga", "svpct", "gaa", "so", "toi"]
 TEAM = ["team", "gp", "w", "l", "otl", "pts", "ptspct", "rw", "gf", "ga", "gfpg", "gapg", "diff", "ppg", "ppo", "pppct", "ppga",
         "tsh", "pkpct", "shgf", "shga", "sfpg", "sapg", "fopct", "hit", "blk", "tk", "gv"]
@@ -62,6 +63,25 @@ def ice(ti: dict) -> dict:
             "tps": round(ti["timeOnIcePerShift"]) if ti.get("timeOnIcePerShift") else None}
 
 
+def per60(count, seconds) -> float | None:
+    """A count per 60 minutes of the ice time it came in (KJ, 2026-12-14: scoring rates at a glance, like Aho's
+    shorthanded points per 60). None without ice time."""
+    return round(3600 * count / seconds, 2) if count is not None and seconds else None
+
+
+def rates(r: dict, ti: dict) -> dict:
+    """Season ice time by situation (seconds, the league's own totals) and scoring per 60 in each: all situations,
+    even strength (5-on-5, 4-on-4 and 3-on-3, overtime included, as the league counts even-strength points), power play
+    and shorthanded."""
+    tot = {k: ti.get(f) for k, f in (("toit", "timeOnIce"), ("evtoit", "evTimeOnIce"), ("pptoit", "ppTimeOnIce"), ("shtoit", "shTimeOnIce"))}
+    if tot["toit"] is None:  # no time-on-ice row: the summary report's average times games
+        tot["toit"] = round((r.get("timeOnIcePerGame") or 0) * (r.get("gamesPlayed") or 0)) or None
+    tot = {k: None if v is None else round(v) for k, v in tot.items()}
+    return {**tot, "p60": per60(r["points"], tot["toit"]), "g60": per60(r["goals"], tot["toit"]), "a60": per60(r["assists"], tot["toit"]),
+            "s60": per60(r["shots"], tot["toit"]), "evp60": per60(r["evPoints"], tot["evtoit"]), "ppp60": per60(r["ppPoints"], tot["pptoit"]),
+            "shp60": per60(r["shPoints"], tot["shtoit"])}
+
+
 def skaters(season: int, names: dict[int, str]) -> list[list]:
     by = lambda report: {r["playerId"]: r for r in official_stats.read(season, report)}
     wins = (war.load()["seasons"].get(str(season)) or {}).get("players", {})  # ours, not the league's: wins above replacement
@@ -78,7 +98,7 @@ def skaters(season: int, names: dict[int, str]) -> list[list]:
                "toi": round(r["timeOnIcePerGame"] or 0), **ice(ti),
                "fow": fow, "fol": fol, "fopct": _r(fow / (fow + fol)) if fow + fol else None,
                "hit": rt.get("hits"), "blk": rt.get("blockedShots"), "tk": rt.get("takeaways"), "gv": rt.get("giveaways"),
-               "war": (wins.get(str(pid)) or {}).get("war")}
+               "war": (wins.get(str(pid)) or {}).get("war"), **rates(r, ti)}
         rows.append([rec[k] for k in SKATER])
     return rows
 
