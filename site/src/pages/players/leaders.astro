@@ -52,7 +52,7 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
         </label>
         <p class="pick sortpick"><span>sorted by</span><select id="sort" aria-label="Sort by"></select></p>
         <p class="pick sortpick" id="grp-wrap"><span>showing</span><select id="grp" aria-label="Which stats"></select></p>
-        <p class="pick sortpick" id="load-wrap" hidden><span>for players with</span><select id="load" aria-label="Workload"><option value="">any workload</option><option value="reg">a regular workload</option><option value="heavy">a heavy workload</option></select></p>
+        <p class="pick sortpick" id="load-wrap" hidden><span>for players with</span><select id="load" aria-label="Workload"><option value="">any workload</option><option value="reg">a regular workload</option><option value="heavy">a heavy workload</option><option value="c">at least…</option></select><select id="loadmin" aria-label="Minimum time a game" hidden></select><span id="loadc2" hidden></span></p>
       </div>
       <p class="lead-tip" id="lead-tip" aria-live="polite"></p>
       <div class="card lead-card">
@@ -109,6 +109,14 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
     const SIT_WORD: Record<string, string> = { toi: 'ice time', evtoi: 'even-strength time', pptoi: 'power-play time', shtoi: 'shorthanded time' };
     const LOAD: Record<string, [number, string, string]> = { reg: [0.5, 'a regular workload', 'the top half'], heavy: [0.75, 'a heavy workload', 'the top quarter'] };
     const loadSel = $('load');
+    // A workload of your own (KJ, same day): at least this much of the situation's time a game, the steps fitting it.
+    const minSel = $('loadmin');
+    const STEPS: Record<string, number[]> = {
+      toi: Array.from({ length: 22 }, (_, i) => 300 + 60 * i), evtoi: Array.from({ length: 18 }, (_, i) => 300 + 60 * i),
+      pptoi: Array.from({ length: 16 }, (_, i) => 15 + 15 * i), shtoi: Array.from({ length: 16 }, (_, i) => 15 + 15 * i),
+    };
+    let minFor = '';
+    const minWant: Record<string, number> = {};
     const clockOf = (v: number) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, '0')}`;
     // Ties on the sorted stat: the usual tiebreaks (more goals, fewer games; more wins; better points %).
     const TIE: Record<string, [string, number][]> = { s: [['g', -1], ['gp', 1]], g: [['svpct', -1], ['gp', 1]], t: [['ptspct', -1], ['rw', -1]] };
@@ -166,15 +174,33 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
       const rateView = k === 's' && grpSel.value === 'pr';
       $('load-wrap').hidden = !rateView;
       const tc = SIT[sortKey] ?? 'toi';
-      const wl = rateView && loadSel.value ? LOAD[loadSel.value] : null;
+      const custom = rateView && loadSel.value === 'c';
+      // The custom choice reads "at least" in the sentence: "for players with at least [1:30] of shorthanded time a game".
+      [...loadSel.options].forEach((o: any) => { if (o.value === 'c') o.textContent = custom ? 'at least' : 'at least…'; });
+      const wl = rateView && loadSel.value && !custom ? LOAD[loadSel.value] : null;
       let cut: Record<string, number> = {};
+      ['loadmin', 'loadc2'].forEach((id) => ($(id).hidden = !custom));
+      if (custom) {
+        // Fill the time menu for this situation, keeping the choice (or the nearest step to it) when the sort moves.
+        const steps = STEPS[tc];
+        if (minFor !== tc) {
+          minSel.innerHTML = steps.map((v) => `<option value="${v}">${clockOf(v)}</option>`).join('');
+          minFor = tc;
+        }
+        const want = minWant[tc] || steps[Math.floor(steps.length / 3)];
+        const pick = steps.reduce((b, v) => (Math.abs(v - want) < Math.abs(b - want) ? v : b), steps[0]);
+        minSel.value = String(pick);
+        minWant[tc] = pick;
+        $('loadc2').textContent = `of ${SIT_WORD[tc]} a game`;
+        cut = { F: pick, D: pick };
+      }
       if (wl) {
         for (const g of ['F', 'D']) {
           const ts = all.filter((r: any) => (r.pos === 'D') === (g === 'D') && QUAL.games(r, gp) && r[tc] > 0).map((r: any) => r[tc]).sort((a: number, b: number) => a - b);
           cut[g] = ts.length ? ts[Math.min(ts.length - 1, Math.floor(wl[0] * ts.length))] : 0;
         }
       }
-      const loaded = (r: any) => !wl || (QUAL.games(r, gp) && r[tc] >= cut[r.pos === 'D' ? 'D' : 'F']);
+      const loaded = (r: any) => !(wl || custom) || (QUAL.games(r, gp) && r[tc] >= cut[r.pos === 'D' ? 'D' : 'F']);
       const pool = all.filter((r: any) => (k !== 's' || posOk(r.pos, posSel.value)) && loaded(r)).sort(cmp);
       let prev: any = null, rank = 0;
       pool.forEach((r: any, i: number) => {
@@ -223,7 +249,7 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
       const unq = st.q ? xs.filter((r: any) => !qual(r)).length : 0;
       const pos = posSel.value;
       const cutWords = [pos !== 'D' && `${clockOf(cut.F)} a game for forwards`, (!pos || pos === 'D') && `${clockOf(cut.D)}${pos === 'D' ? ' a game' : ''} for defensemen`].filter(Boolean).join(' and ');
-      $('lead-tip').innerHTML = `<b>${esc(st.name)}:</b> ${esc(st.tip)}${unq ? ` Players short of that are listed after, in grey.` : ''}${wl ? ` <b>${esc(wl[1][0].toUpperCase() + wl[1].slice(1))}:</b> ${esc(SIT_WORD[tc])} of at least ${cutWords}, ${wl[2]} of players with enough games at their position.` : ''}`;
+      $('lead-tip').innerHTML = `<b>${esc(st.name)}:</b> ${esc(st.tip)}${unq ? ` Players short of that are listed after, in grey.` : ''}${custom ? ` <b>Your workload:</b> at least ${clockOf(cut.F)} of ${esc(SIT_WORD[tc])} a game, among players with enough games.` : ''}${wl ? ` <b>${esc(wl[1][0].toUpperCase() + wl[1].slice(1))}:</b> ${esc(SIT_WORD[tc])} of at least ${cutWords}, ${wl[2]} of players with enough games at their position.` : ''}`;
       sortSel.value = sortKey;
       const u = new URLSearchParams();
       if (k !== 's') u.set('k', k);
@@ -233,6 +259,7 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
       if (sortKey !== FIRST[k]) u.set('s', sortKey);
       if (flip) u.set('r', '1');
       if (wl) u.set('w', loadSel.value);
+      if (custom) { u.set('w', 'c'); u.set('m', String(cut.F)); }
       if (focus) u.set('p', focus);
       history.replaceState(null, '', `${location.pathname}${u.toString() ? '?' + u : ''}`);
     };
@@ -247,7 +274,9 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
     fillSort();
     // Arriving sorted by a rate (a player page's per-60 link) opens the per-60 columns.
     if (kindSel.value === 's' && RATE.test(sortKey)) { grpSel.value = 'pr'; sortOpts(); }
-    if (params.get('w') && LOAD[params.get('w')!]) loadSel.value = params.get('w');
+    if (params.get('w') && (LOAD[params.get('w')!] || params.get('w') === 'c')) loadSel.value = params.get('w');
+    if (params.get('m')) minWant[SIT[sortKey] ?? 'toi'] = Number(params.get('m')) || 0;
+    minSel.addEventListener('change', () => { minWant[minFor] = Number(minSel.value); shown = 50; paint(); });
     loadSel.addEventListener('change', () => { shown = 50; paint(); });
     kindSel.addEventListener('change', () => { focus = ''; shown = 50; flip = false; fillSort(); paint(); });
     [posSel, teamSel, yearSel].forEach((s) => s.addEventListener('change', () => { shown = 50; paint(); }));
@@ -291,7 +320,7 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
   .lead-tools .search { display: flex; align-items: center; gap: 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 2px 14px; flex: 0 1 300px; min-width: 0; }
   .lead-tools .search svg { width: 20px; height: 20px; fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; flex: none; }
   .lead-tools .search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: 500 16px var(--ui); padding: 10px 0; outline: none; }
-  #grp-wrap[hidden], #load-wrap[hidden] { display: none; }
+  #grp-wrap[hidden], #load-wrap[hidden], #load-wrap [hidden] { display: none; }
   .ldr-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0 16px; }
   @media (max-width: 1060px) { .ldr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .ldr { padding: 14px 16px 10px; }
