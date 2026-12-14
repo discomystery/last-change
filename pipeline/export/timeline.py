@@ -464,7 +464,10 @@ def _join(items: list[tuple[str, dict]]) -> list[str]:
     while i < len(items):
         a, ma = items[i]
         same_scorer = i + 1 < len(items) and ma.get("scorer") and ma.get("scorer") == items[i + 1][1].get("scorer")
-        if i + 1 < len(items) and (not just or same_scorer):
+        # two fights in a row always share a sentence, even right after a joined pair (CBJ at TBL: "fought later in
+        # the period. ... dropped the gloves later in the period.")
+        fights = i + 1 < len(items) and ma["kind"] == "fight" and items[i + 1][1]["kind"] == "fight"
+        if i + 1 < len(items) and (not just or same_scorer or fights):
             b, mb = items[i + 1]
             na, nb = len(a.split()), len(b.split())
             plain = lambda t: not any(w in t for w in (" but ", ", and ", ": ", "; ", "No harm done", " while "))
@@ -849,10 +852,10 @@ def _last_word(gm: Game, i: int, body: str = "") -> str:
             return ""
         # "and that was all they would get" after the opener (voice loop, round two: the same line in three stories)
         return gm.pk([f"but {T} didn’t score again", f"and that was all {T} would get"], "lastw", i)
-    if m == th_ and at(rest[0]) - at(g) <= 120:
-        return ""  # the go-ahead came right back; "they didn’t score again" then reads oddly (PIT at WPG, Oct 20)
-    if m == th_:  # level: "they didn't score again" could be either side, so the team is named
-        return gm.pk([f"but {W.the(t)} didn’t score again", f"but that was the last goal {W.the(t)} would get"], "lastw", i)
+    if m == th_:
+        # level: the next sentence is the winner's go-ahead for good, so "but the Predators didn’t score again" told the
+        # end before it happened (NSH at CGY, outside notes Dec 8); the go-ahead's own "ahead for good" says it
+        return ""
     if m == th_ - 1 and at(rest[0]) - at(g) <= 120:
         return ""  # answered right away: the answer's own "24 seconds later" tells it (Stone's 4-3, VAN at VGK, Nov 15)
     if m == th_ - 1:
@@ -1010,8 +1013,12 @@ def _change(gm: Game, c: tuple) -> str:
             return head
         if saves == shots:
             what = {1: "the only shot", 2: "both shots"}.get(shots, f"all {num(saves) if saves < 10 else saves} shots")
+        elif not saves:
+            # "stopped none of the one shots he faced" (Binnington, STL at DAL, outside notes Dec 12)
+            return head + (f" {who(rl)} gave up a goal on the only shot he faced." if shots == 1 else
+                           f" {who(rl)} gave up goals on all {num(shots)} shots he faced.")
         else:
-            what = f"{num(saves, 'none')} of the {num(shots)} shots" if shots < 10 else f"{saves} of the {shots} shots"
+            what = f"{num(saves)} of the {num(shots)} shots" if shots < 10 else f"{saves} of the {shots} shots"
         return head + f" {who(rl)} stopped {what} he faced."
     if pulled == "break" and (f.get("ga") or 0) <= 2:
         # an intermission swap after two goals or fewer is not told as a hook: we can't tell an injury or a rest from
@@ -1100,7 +1107,9 @@ def injury_news(n: dict | None) -> str:
         said = INJURY_SAID.get(st)
     if not said:
         return ""
-    when = "The next day" if n["days"] <= 1 else "Two days later"
+    # ESPN dates its entries in UTC, so a report posted the same night after a late game reads as the next day's
+    # (Norris, Guhle, Hertl, Eller: outside notes Dec 6, 8 and 10); "after the game" is true either way
+    when = "After the game" if n["days"] <= 1 else "Two days later"
     inj, real = wording.injury((n.get("injury") or "").lower().replace("upper body", "upper-body").replace("lower body", "lower-body"), undisclosed=True)
     if not real:
         inj = ""  # "not injury related": the list's news, without an injury it never named
