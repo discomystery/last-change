@@ -118,8 +118,16 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
       const gs = GROUPS[k];
       $('grp-wrap').hidden = !gs.length;
       grpSel.innerHTML = gs.map(([v, w]) => `<option value="${v}">${w}</option>`).join('') + '<option value="all">every stat</option>';
-      sortSel.innerHTML = COLS[k].filter((c) => c !== 'gp' || k === 's').map((c) => `<option value="${c}">${esc(d[c].name.toLowerCase())}</option>`).join('');
       if (!COLS[k].includes(sortKey)) sortKey = FIRST[k];
+      sortOpts();
+    };
+    // The sort menu. In the per-60 view it lists only that view's columns, without "per 60" (KJ, 2026-12-14:
+    // "sorted by shorthanded points per 60, showing rates per 60 minutes" said it twice).
+    const sortOpts = () => {
+      const k = kindSel.value, d = defs[k];
+      const rates = k === 's' && grpSel.value === 'pr';
+      const cols = rates ? GROUPS.s.find(([v]) => v === 'pr')![2] : COLS[k].filter((c) => c !== 'gp' || k === 's');
+      sortSel.innerHTML = cols.map((c) => `<option value="${c}">${esc((rates ? d[c].name.replace(/ per 60$/, '') : d[c].name).toLowerCase())}</option>`).join('');
       sortSel.value = sortKey;
     };
 
@@ -212,14 +220,17 @@ const asOfWord = when ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 
     flip = params.get('r') === '1';
     fillSort();
     // Arriving sorted by a rate (a player page's per-60 link) opens the per-60 columns.
-    if (kindSel.value === 's' && RATE.test(sortKey)) grpSel.value = 'pr';
+    if (kindSel.value === 's' && RATE.test(sortKey)) { grpSel.value = 'pr'; sortOpts(); }
     kindSel.addEventListener('change', () => { focus = ''; shown = 50; flip = false; fillSort(); paint(); });
     [posSel, teamSel, yearSel].forEach((s) => s.addEventListener('change', () => { shown = 50; paint(); }));
     // Wins above replacement has one stat worth sorting by, so picking it sorts by it.
     // Rates per 60 likewise sort by points per 60 unless a rate is already the sort.
     grpSel.addEventListener('change', () => {
       if (grpSel.value === 'wa') { sortKey = 'war'; flip = false; }
-      if (grpSel.value === 'pr' && !RATE.test(sortKey)) { sortKey = 'p60'; flip = false; }
+      // Into the per-60 view a total becomes its rate (shorthanded points -> per 60), and back out again.
+      if (grpSel.value === 'pr' && !RATE.test(sortKey) && sortKey !== 'gp' && sortKey !== 'toi') { sortKey = defs.s[`${sortKey}60`] ? `${sortKey}60` : 'p60'; flip = false; }
+      else if (grpSel.value !== 'pr' && grpSel.value !== 'all' && RATE.test(sortKey)) { sortKey = sortKey.replace(RATE, ''); flip = false; }
+      sortOpts();
       paint();
     });
     $('ldr').addEventListener('click', (e: Event) => {
