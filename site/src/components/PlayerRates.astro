@@ -1,0 +1,123 @@
+---
+// "Per 60 minutes": his scoring for the ice time he gets, in each situation, at a glance (KJ, 2026-12-14: "I
+// frequently check in on Sebastian Aho's shorthanded points per 60"). Four tiles: all situations, even strength,
+// power play, shorthanded; each with points per 60, his goals and assists in that time, his rank among forwards or
+// defensemen with enough minutes there, and last season's rate in grey. Official NHL totals (data/stats/skaters.json,
+// pipeline/export/stats.py), so the rates can be checked against NHL.com. Doesn't follow the Seasons setting.
+import Section from './Section.astro';
+import { rows, seasons, seasonName, rankOf, QUAL, RATE_MIN, type Row } from '../lib/stats';
+import { clock, ordinal } from '../lib/format';
+
+interface Props { id: number; pos: string; name: string }
+const { id, pos, name } = Astro.props;
+const base = import.meta.env.BASE_URL;
+const isD = pos === 'D';
+const who = isD ? 'defensemen' : 'forwards';
+
+// [key, title, rate, time, goals, points, qualifying rule, words for the minutes]
+const SITS = [
+  ['all', 'All situations', 'p60', 'toit', 'g', 'p', 'ice', 'minutes'],
+  ['ev', 'Even strength', 'evp60', 'evtoit', 'evg', 'evp', 'ev', 'even-strength minutes'],
+  ['pp', 'Power play', 'ppp60', 'pptoit', 'ppg', 'ppp', 'pp', 'power-play minutes'],
+  ['sh', 'Shorthanded', 'shp60', 'shtoit', 'shg', 'shp', 'sh', 'shorthanded minutes'],
+] as const;
+
+// Each season's skaters and the most games any club has played, worked out once for every page of the build.
+const cache: Map<number, { all: Row[]; gp: number; pools: Record<string, number[]> }> = ((globalThis as any).__lcRates ??= new Map());
+function season(s: number) {
+  if (!cache.has(s)) {
+    const all = rows('skaters', s);
+    const gp = Math.max(1, ...rows('teams', s).map((t) => t.gp ?? 0));
+    const pools: Record<string, number[]> = {};
+    for (const g of ['F', 'D']) for (const [, , rate, , , , q] of SITS) {
+      pools[`${g}${rate}`] = all.filter((r) => (r.pos === 'D') === (g === 'D') && r[rate] != null && QUAL[q](r, gp)).map((r) => r[rate]);
+    }
+    cache.set(s, { all, gp, pools });
+  }
+  return cache.get(s)!;
+}
+
+const yrs = seasons('skaters');
+const cur = yrs[0];
+const line = (s: number) => {
+  const d = s ? season(s) : null;
+  const row = d?.all.find((r) => r.id === id);
+  return row && row.p60 !== undefined ? { s, row, d: d! } : null;
+};
+// The latest season he has a line in, with the season before it in grey.
+const now = cur ? line(cur) ?? line(cur - 1) : null;
+const prev = now ? line(now.s - 1) : null;
+const yw = (s: number) => (s === cur ? 'this season' : `in ${seasonName(s)}`);
+const f2 = (v: number) => v.toFixed(2);
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+const tiles = now ? SITS.map(([key, title, rate, time, g, p, q, mins]) => {
+  const r = now.row, sec = r[time] ?? 0;
+  const need = RATE_MIN[q](now.d.gp);
+  const ok = sec > 0 && QUAL[q](r, now.d.gp);
+  const rk = ok ? rankOf(r[rate], now.d.pools[`${isD ? 'D' : 'F'}${rate}`]) : null;
+  const before = prev && (prev.row[time] ?? 0) > 0 ? prev : null;
+  const brk = before && QUAL[q](before.row, before.d.gp) ? rankOf(before.row[rate], before.d.pools[`${isD ? 'D' : 'F'}${rate}`]) : null;
+  return {
+    key, title, sec, ok, rk, need, mins,
+    value: sec > 0 && r[rate] != null ? f2(r[rate]) : null,
+    sub: sec > 0 ? `${r[g] ?? 0} G / ${(r[p] ?? 0) - (r[g] ?? 0)} A in ${clock(sec)}` : null,
+    subTip: sec > 0 ? `${many(r[g] ?? 0, 'goal')} and ${many((r[p] ?? 0) - (r[g] ?? 0), 'assist')} in ${clock(sec)} ${({ all: 'of ice time', ev: 'at even strength', pp: 'on the power play', sh: 'shorthanded' } as Record<string, string>)[key]} ${yw(now.s)}.` : '',
+    rankTip: rk ? `Among the ${rk.of} ${who} with at least ${need} ${mins} ${yw(now.s)}.` : '',
+    last: before ? { v: f2(before.row[rate]), rk: brk, s: before.s, tip: `${seasonName(before.s)}: ${many(before.row[p] ?? 0, 'point')} in ${clock(before.row[time])}${brk ? `, ${brk.word} of ${brk.of} ${who} with at least ${RATE_MIN[q](before.d.gp)} ${mins}` : ''}.` } : null,
+    sort: rate,
+  };
+}) : [];
+---
+{tiles.length > 0 && (
+<Section id="rates" title="Per 60 minutes" placeholder={false} takeaway="His scoring for the ice time he gets in each situation: points for every 60 minutes he plays there.">
+  <Fragment slot="explain">
+    <p class="note">Totals favor players who get the most ice time. A rate per 60 minutes puts everyone on the same footing: his points in a situation, divided by his minutes in it, times 60. Even strength counts 5-on-5, 4-on-4 and 3-on-3, overtime included, as the NHL does. He is ranked against other {who} only once he has enough minutes in that situation, so a hot few minutes can’t top the list. Official NHL totals{now && now.s !== cur ? `, from ${seasonName(now.s)}` : ''}; this section doesn’t follow the Seasons setting.</p>
+  </Fragment>
+  {now && now.s !== cur && <p class="note">He hasn’t played this season, so these are from {seasonName(now.s)}.</p>}
+  <ul class="pr-tiles">
+    {tiles.map((t) => (
+      <li class:list={['card', 'pr', !t.value && 'none']}>
+        <p class="pr-h">{t.title}</p>
+        {t.value ? (
+          <>
+            <p class="pr-big"><strong>{t.value}</strong> <span>points per 60</span></p>
+            <p class="pr-sub"><span class="term" tabindex="0" data-tip={t.subTip}>{t.sub}</span></p>
+            <p class="pr-rk">
+              {t.rk
+                ? <a class="term" href={`${base}players/leaders/?g=${isD ? 'D' : 'F'}&s=${t.sort}&p=${id}${now!.s !== cur ? `&y=${now!.s}` : ''}`} data-tip={`${t.rankTip} Tap to see the whole list.`}>{t.rk.word} of {t.rk.of} {who}</a>
+                : <span class="term" tabindex="0" data-tip={`Ranked once he has ${t.need} ${t.mins} ${yw(now!.s)}.`}>Too few minutes to rank</span>}
+            </p>
+          </>
+        ) : (
+          <p class="pr-sub">{t.key === 'pp' ? 'Hasn’t played on the power play' : t.key === 'sh' ? 'Hasn’t killed penalties' : 'No ice time'} {yw(now!.s)}.</p>
+        )}
+        {t.last && <p class="pr-last"><span class="term" tabindex="0" data-tip={t.last.tip}><span class="nw">{t.last.s === cur - 1 ? 'Last season' : seasonName(t.last.s)} {t.last.v}</span>{t.last.rk && <> · <span class="nw">{t.last.rk.word}</span></>}</span></p>}
+      </li>
+    ))}
+  </ul>
+  <p class="note">Official NHL totals. <a href={`${base}players/leaders/?g=${isD ? 'D' : 'F'}&s=p60&p=${id}`}>See every {isD ? 'defenseman' : 'forward'}’s rates per 60 →</a></p>
+</Section>
+)}
+
+<style>
+  .pr-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1099px) { .pr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .nw { white-space: nowrap; }
+  .pr { display: grid; align-content: start; gap: 4px; }
+  .pr-h { font: 600 18px/1.15 var(--display); font-variation-settings: 'SOFT' 100; margin: 0 0 4px; }
+  .pr-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; font: 400 14px var(--ui); color: var(--ink-2); }
+  .pr-big strong { font: 600 36px/1.05 var(--display); font-variation-settings: 'SOFT' 100; color: var(--ink); }
+  .pr-sub, .pr-rk { margin: 0; font: 400 14px/1.4 var(--ui); color: var(--ink-2); }
+  .pr-rk { color: var(--ink); font-weight: 600; }
+  .pr-rk a { color: inherit; text-decoration: none; }
+  .pr-last { margin: 6px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); font: 400 13px/1.4 var(--ui); color: var(--ink-3); }
+  .pr.none .pr-sub { color: var(--ink-3); }
+  @media (max-width: 480px) {
+    .pr-tiles { gap: 10px; }
+    .pr.card { padding: 14px; }
+    .pr-h { font-size: 17px; }
+    .pr-big strong { font-size: 30px; }
+    .pr-big, .pr-sub, .pr-rk { font-size: 13px; }
+  }
+</style>
