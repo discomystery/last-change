@@ -79,7 +79,7 @@ def test_injury_news_wording():
     assert timeline.injury_news({"status": "ir", "days": 2, "injury": "lower body", "timeline": None}) == \
         " Two days later, he was placed on injured reserve with a lower-body injury."
     assert timeline.injury_news({"status": "day", "days": 1, "injury": "upper-body", "timeline": "day to day"}) == \
-        " The next day, he was listed as day to day with an upper-body injury."
+        " After the game, he was listed as day to day with an upper-body injury."
     assert timeline.injury_news({"status": "long", "days": 2, "injury": None, "timeline": "out 4-6 weeks"}) == \
         " Two days later, he was ruled out for 4-6 weeks."
     assert timeline.injury_news(None) == ""

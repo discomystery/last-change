@@ -1817,7 +1817,13 @@ def _overturned(gid: int, season: int) -> list[dict]:
             continue
         if why.endswith("puck-over-glass"):  # a challenged delay-of-game penalty, not a goal (SEA-SJS, 2026-11-21)
             continue
-        if "-hm-" in why or "-vis-" in why:  # a coach only challenges the other team's goal (eye test on 2025-26:
+        lost = any(x.get("typeDescKey") == "penalty" and "unsuccessful-challenge" in ((x.get("details") or {}).get("descKey") or "")
+                   for x in same)
+        if ("-hm-" in why or "-vis-" in why) and lost:
+            # no goal and a bench minor for the failed challenge: the challenging team's own goal was waved off on the
+            # ice and stayed off (Malkin's, SJS at PIT, outside notes Dec 6: we had given it to San Jose)
+            home_goal = "-hm-" in why
+        elif "-hm-" in why or "-vis-" in why:  # a coach only challenges the other team's goal (eye test on 2025-26:
             home_goal = "-vis-" in why        # the restart dot named Carolina for Montréal's goal)
         elif defends in ("left", "right"):
             home_attacks_right = defends == "left"
@@ -2748,7 +2754,10 @@ def record_line(G: pl.DataFrame, day: str, winner: str, loser: str, W, season: i
             st = standing.get(t)
             # a winner that still slipped, or a loser that still climbed, reads with "but": "fell to 8-5-0 but moved up to second"
             against = st and st[0].startswith(UP_WORDS if t == loser else DOWN_WORDS)
-            tail = (f" but {st[1]}" if against else f", {st[0]}") if st else ""
+            # a loser past regulation took a point, so a climb goes with it: "picked up a point to move to 15-16-3 and
+            # climbed to third in the Pacific", never "but climbed" (outside notes, Dec 7 and 12)
+            point = t == loser and pool is lose_pool and lose_pool[0].startswith("picked")
+            tail = ((f" and {st[1]}" if point else f" but {st[1]}") if against else f", {st[0]}") if st else ""
             parts.append(f"{W.the(t)} {_pick(pool, gid, 'rec', t)} {record(results(played, t, season))}{tail}")
         elif t in standing:
             alone.append(f"{_cap(W.the(t))} {standing[t][1]}.")
@@ -2769,8 +2778,11 @@ def record_line(G: pl.DataFrame, day: str, winner: str, loser: str, W, season: i
 
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z“\"])")
 TEAM_SUBJECT = re.compile(r"^(The (?:[A-Z][\w.’]+ ){1,2})(are|have|were|had|is) ")
-PERSON_SUBJECT = re.compile(r"^((?:[A-Z][\w’'.\-]+ )+([A-Z][\w’'.\-]+))(?: \(#\d+\))?(?:,| (?!and\b|or\b|with\b)[a-z])")
-OTHER_SUBJECT = re.compile(r"(?:,|\b) ?(?:and|while|but) (?:[A-Z][\w’'.\-]+ [A-Z]|the [A-Z])")
+# capitals with accents too: "and Artūrs Šilovs kept the Penguins in it" is a second subject, so Markström's run in the
+# next sentence keeps his name (PIT at FLA, outside notes Dec 10: "He has won seven straight starts" read as Šilovs)
+UP = "[" + "".join(sorted({c for c in map(chr, range(65, 0x250)) if c.isupper()})) + "]"
+PERSON_SUBJECT = re.compile(rf"^((?:{UP}[\w’'.\-]+ )+({UP}[\w’'.\-]+))(?: \(#\d+\))?(?:,| (?!and\b|or\b|with\b)[a-z])")
+OTHER_SUBJECT = re.compile(rf"(?:,|\b) ?(?:and|while|but|with) (?:{UP}[\w’'.\-]+ {UP}|the {UP})")
 
 
 def one_subject(text: str) -> str:
@@ -3250,8 +3262,8 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         if sp and N.get(sp[0]):
             who_, n_, nk = last(sp[0]), sp[1], W.nick.get(winner, winner)
             pool = ([f"{who_}’s {num(n_)} goals spark {W.the(winner)}", f"{who_} scores {num(n_)} as {W.the(winner)} rally from {d} down"] if n_ >= 2 else
-                    [f"{who_}’s first NHL goal sparks a {nk} comeback"] if any(x["kind"] == "first_goal" and x["pid"] == sp[0] for x in found) else
-                    [f"{who_} sparks a {nk} comeback", f"{who_} sparks {W.the(winner)} back from {d} down"])
+                    [f"{who_}’s first NHL goal sparks {grammar.article(nk)} comeback"] if any(x["kind"] == "first_goal" and x["pid"] == sp[0] for x in found) else
+                    [f"{who_} sparks {grammar.article(nk)} comeback", f"{who_} sparks {W.the(winner)} back from {d} down"])
         elif lead_max[loser] >= 3:
             pool = [f"{W_} storm back from {d} down", f"{W_} erase a {d}-goal hole", f"{W_} come back from {d} down"]
         else:
@@ -3534,7 +3546,10 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         # Hotter lines need hotter numbers (Sora, 2026-10-14): "dominated" only from 75% of the replays, "got away
         # with one" only when the loser won 70%+ of them.
         Wn, Ln = W.the(winner), W.the(loser)
-        if share >= 0.6 and extra:
+        if share >= 0.6 and extra and outshot_by:
+            # better chances while badly outshot is not "carried the play" (CBJ at TBL, outshot 37-21, outside notes Dec 7)
+            s2.append(f"{_cap(Ln)} outshot {Wn} {sl}-{sw}, but {Wn} had the better chances and won it in {extra}.")
+        elif share >= 0.6 and extra:
             s2.append(pk([f"{_cap(Wn)} carried the play{outshot}, but needed {extra} to win it.",
                           f"{_cap(Wn)} owned the chances{outshot}, and still had to sweat it out in {extra}."], "fair-x"))
             if share >= 0.7:

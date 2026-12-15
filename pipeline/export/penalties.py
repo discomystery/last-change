@@ -264,7 +264,11 @@ def recap_notes(gid: int, season: int, teams: dict[int, str], W, name, fights_to
         who = _and([name(x) for x in tens["p1"].to_list()])
         notes.append((50, f"{who} picked up {'a ten-minute misconduct' if tens.height == 1 else 'ten-minute misconducts'}."))
     elif tens.height >= 3:
-        notes.append((72, f"{_cap(num(tens.height))} players picked up ten-minute misconducts."))
+        # a count is of everyone who got one, named elsewhere or not: a player whose own note lost its place was neither
+        # named nor counted ("six players" for seven, SJS at LAK, outside notes Dec 9)
+        every = p.filter((pl.col("pen_desc") == "misconduct") & pl.col("p1").is_not_null()
+                         & ~pl.col("sec").is_in(list(scrum_secs)))["p1"].n_unique()
+        notes.append((72, f"{_cap(num(every))} players picked up ten-minute misconducts."))
     notes.sort(key=lambda n: -n[0])
     return must + [t for _, t in notes[:max(1, 2 - len(must))]]
 
