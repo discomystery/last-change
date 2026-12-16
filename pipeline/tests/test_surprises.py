@@ -93,3 +93,22 @@ def test_a_skater_leaving_turns_a_short_bench_or_a_new_line_into_something_the_t
     assert surprises.forced([dict(trio)], {}, {"VGK": [[1, 2, 3]]}, places)[0]["head"] == "Vegas tried a different line"
     assert surprises.when_left(2400) == "after the second period" and surprises.when_left(100) == "early in the first period"
     assert surprises.left_clause([{**sturm, "ejected": True}]) == "After Nico Sturm was ejected late in the first period"
+
+
+def test_good_looks_on_a_handful_of_shots_are_not_a_defense_picked_apart():
+    # CAR at CBJ, 2026-12-15 (KJ): Columbus's shots were far better than usual, but Carolina held them to 33 attempts,
+    # so their chances added up to an ordinary night. That is told as a trade of volume for quality, never as Carolina's
+    # defense picked apart, and it can only top up the list.
+    places = {"CBJ": "Columbus", "CAR": "Carolina"}
+    few = {"cf": 33, "cf_exp": 44.0, "xg": 2.0, "xg_exp": 1.9, "scale": 0.74}
+    c = surprises.team_stat("quality", "CBJ", "CAR", 0.112, 0.065, 0.063, places, 0.071, vol=few)
+    assert c["head"] == "Columbus got good looks, but not many of them" and "apart" not in c["head"]
+    assert c["body"].startswith("Carolina held Columbus to 33 shot attempts at 5-on-5, when about 44 would be usual against Carolina.")
+    assert "about what they would usually get against Carolina" in c["body"] and c["score"] < surprises.BIG
+    # the same quality with the chances adding up too keeps the usual card
+    many = {**few, "cf": 50, "cf_exp": 44.0, "xg": 3.6, "scale": 1.2}
+    assert "but not many" not in surprises.team_stat("quality", "CBJ", "CAR", 0.112, 0.065, 0.063, places, 0.071, vol=many)["head"]
+    # a pile of poor shots that still added up is not a defense that took the good looks away
+    pile = {"cf": 60, "cf_exp": 45.0, "xg": 1.9, "xg_exp": 2.0, "scale": 1.3}
+    d = surprises.team_stat("quality", "CBJ", "CAR", 0.046, 0.065, 0.063, places, 0.065, vol=pile)
+    assert d["head"] == "Columbus got their shots, but few good ones" and d["body"].startswith("Columbus piled up 60")
