@@ -47,6 +47,11 @@ TAGS = {"break": "Broke the pattern", "further": "Further than usual", "muted": 
         "unusual": "Out of character", "rare": "Out of the ordinary", "worse": "Bad to worse", "better": "Good to better"}
 SIDE, EXTREME = 0.5, 0.9  # standings (bell-curve units): leaning one way, and known for it
 REP_WEIGHTS = (0.4, 0.55, 0.7, 0.85, 1.0)  # oldest to latest finished season
+# Shot quality is an average over the night's shots, so a night with few shots strays further by chance alone: over
+# 2023-26 the night-to-night spread times the square root of the shot count was steady (0.073-0.078 from 15 to 80
+# shots). Departures are therefore measured as if the night had a typical number of shots (KJ, 2026-12-15: Columbus's
+# 18 shots at Carolina read as "picked apart").
+QUALITY_SHOTS = 33  # median weighted unblocked 5-on-5 shots in a team-game, 2023-26
 
 
 def _share(r: dict) -> float | None:
@@ -56,6 +61,11 @@ def _share(r: dict) -> float | None:
 
 def _quality(r: dict) -> float | None:
     return r["xgf_adj"] / r["ff_adj"] if r["ff_adj"] >= 15 and r["xgf_adj"] > 0 else None
+
+
+def _q_scale(r: dict) -> float:
+    """Puts a shot-quality departure on a typical night's footing (see QUALITY_SHOTS)."""
+    return math.sqrt(r["ff_adj"] / QUALITY_SHOTS)
 
 
 def _pp(r: dict) -> float | None:
@@ -84,9 +94,11 @@ def spreads() -> dict[str, np.ndarray]:
         for (_,), g in team_style.per_game(season, w).group_by("team_id"):
             rows = g.to_dicts()
             for k, f in STATS.items():
-                v = np.array([x for x in map(f, rows) if x is not None])
+                keep = [r for r in rows if f(r) is not None]
+                v = np.array([f(r) for r in keep])
                 if len(v) > 5:
-                    dev[k] += list(v - v.mean())
+                    scale = np.array([_q_scale(r) for r in keep]) if k == "quality" else 1.0
+                    dev[k] += list((v - v.mean()) * scale)
     out = {k: np.sort(np.array(v)) for k, v in dev.items()}
     gsax = []
     for season in FULL_SEASONS:
@@ -429,18 +441,51 @@ HEADS = {  # kind -> (went up, went down): class -> headline, {T} the team whose
 }
 
 
+# Better or worse shots on a night of far fewer or far more of them: what the chances added up to decides the story.
+FEW_HEADS = ("{T} got good looks, but not many of them", "{T} got their shots, but few good ones")
+NEAR_COUNT = 0.1  # attempts within 10% of the usual count read "about as many as usual"
+FEW_SCORE = BIG - 0.01  # never a full surprise: the chances added up to an ordinary night, so it can only top up
+FOLLOW = 0.5  # the chances' total must move at least half as far as their quality (in proportion) for the usual card
+UNBLOCKED = 0.715  # share of weighted 5-on-5 attempts that get past the blockers, league 2023-26
+
+
+def volume(r: dict, t: str, o: str, fp: dict, expected_q: float | None) -> dict | None:
+    """How many 5-on-5 shot attempts the matchup predicted for team t tonight (their shot volume against the
+    opponent's suppression, as in `shot_share`) and what those would have been worth at the expected shot quality,
+    beside what they really took and were worth. Weighted (score-and-venue) figures for the comparison, recorded
+    counts for the sentence."""
+    try:
+        v = fp[t]["dims"]["volume"]["blend"]
+        sup = fp[o]["dims"]["suppression"]["blend"]["v"]
+        league = v["v"] * 100 / v["index"]
+    except (KeyError, TypeError, ZeroDivisionError):
+        return None
+    if not r["cf_adj"] or not r["ff_adj"] or expected_q is None:
+        return None
+    cf_exp = v["v"] * sup / league * r["sec5"] / 3600
+    # at the league's usual blocking: shots blocked tonight are part of how a team was held down
+    xg_exp = expected_q * cf_exp * UNBLOCKED
+    return {"cf": int(r["cf5"]), "cf_exp": cf_exp * r["cf5"] / r["cf_adj"], "xg": r["xgf_adj"], "xg_exp": xg_exp,
+            "scale": _q_scale(r)}
+
+
 def team_stat(kind: str, t: str, o: str, x: float | None, usual: float | None, league: float | None, places: dict,
-              expected: float | None = None, fp: dict | None = None, season: int = CURRENT_SEASON, goals: int | None = None) -> dict | None:
+              expected: float | None = None, fp: dict | None = None, season: int = CURRENT_SEASON, goals: int | None = None,
+              vol: dict | None = None) -> dict | None:
     """`usual` is the team's own level, `expected` what the matchup predicted (their level against tonight's
     opponent; the same as usual when the opponent does not matter). For the power play, `goals` is how many it
     scored: a power play that scored was not shut down, and one that didn't score did not come alive, whatever its
-    chances said (eye test, 2026-10-13)."""
+    chances said (eye test, 2026-10-13). For shot quality, `vol` (from `volume`) carries the night's shot count:
+    the departure is put on a typical night's footing, and when the shots' total worth did not move the same way as
+    their quality (a team held to a handful of good shots, or one that piled up poor ones) the card says that instead
+    of crediting or blaming a defense (KJ, 2026-12-15)."""
     if x is None or usual is None or league is None:
         return None
     if kind == "pp" and goals is not None and (goals > 0) != (x > (usual if expected is None else expected)):
         return None
     e = usual if expected is None else expected
-    z = z_of(kind, x - e)
+    dev = (x - e) * (vol["scale"] if kind == "quality" and vol else 1.0)
+    z = z_of(kind, dev)
     if kind == "pp":  # the same rarity the sentence quotes
         z = float(np.sign(x - e) * NormalDist().inv_cdf(1 - min(0.5, pp_tail(usual, x))))
     s, own, opp, why = standing(kind, t, o, fp, places, season) if fp else (None, 0.0, 0.0, [])
@@ -449,6 +494,8 @@ def team_stat(kind: str, t: str, o: str, x: float | None, usual: float | None, l
         cls = "further"
     T, O = places[t], places[o]
     up = x > e
+    if kind == "quality" and vol and (vol["xg"] / vol["xg_exp"] - 1) / (x / e - 1) < FOLLOW:
+        return _few_or_many(t, o, x, e, usual, league, places, vol, z, dev)
     heads = HEADS[kind][0 if up else 1]
     head = heads.get(cls, heads["default"]).format(T=T, O=O)
     vs = f" (about {e:.1f} against {O})" if kind == "pp" and abs(e - usual) >= 0.3 else ""
@@ -475,8 +522,37 @@ def team_stat(kind: str, t: str, o: str, x: float | None, usual: float | None, l
         fig = f"{T}’s bottom-six forwards played {x:.0f}% of the forwards’ 5-on-5 time, {rest}"
         short = f"the bottom six played {x:.0f}% of the forwards’ 5-on-5 time, {rest}"
         cat = "lineup"
-    body = compose(cls, why, fig, short, rarity(kind, x - e, pp_tail(usual, x) if kind == "pp" else None), BRIDGE[kind][0 if up else 1], who=T)
+    body = compose(cls, why, fig, short, rarity(kind, dev, pp_tail(usual, x) if kind == "pp" else None), BRIDGE[kind][0 if up else 1], who=T)
     return _item(cat, abs(z) * (DEPTH_WEIGHT if kind == "depth" else 1.0), cls, head, body, (kind, t, up))
+
+
+def _few_or_many(t: str, o: str, x: float, e: float, usual: float, league: float, places: dict, vol: dict, z: float,
+                 dev: float) -> dict:
+    """Shot quality far from usual on a night when the number of shots went the other way, far enough that what the
+    chances added up to did not follow: told as a trade of volume for quality, never as a defense picked apart or a
+    defense that took the good looks away. No "worse"/"better" tag and no claim about either team's habits."""
+    T, O = places[t], places[o]
+    up = x > e
+    cf, cf_exp = vol["cf"], vol["cf_exp"]
+    vs = f" (about {100 * e:.1f}% against {O})" if abs(e - usual) >= 0.002 else ""
+    if cf < cf_exp * (1 - NEAR_COUNT):
+        shots = f"{O} held {T} to {cf} shot attempts at 5-on-5, when about {cf_exp:.0f} would be usual against {O}."
+    elif cf > cf_exp * (1 + NEAR_COUNT):
+        shots = f"{T} piled up {cf} shot attempts at 5-on-5, when about {cf_exp:.0f} would be usual against {O}."
+    else:
+        shots = f"{T} took {cf} shot attempts at 5-on-5, about as many as usual against {O}."
+    if up:
+        quality = (f"The ones that got through were dangerous: {a_pct(x)} chance of scoring on the average shot, "
+                   f"against their usual {100 * usual:.1f}%{vs} and a league average of {100 * league:.1f}%.")
+    else:
+        quality = (f"Few were dangerous: {a_pct(x)} chance of scoring on the average shot, "
+                   f"against their usual {100 * usual:.1f}%{vs} and a league average of {100 * league:.1f}%.")
+    near = abs(vol["xg"] - vol["xg_exp"]) < 0.15 * vol["xg_exp"]
+    how = "about what" if near else ("less than" if vol["xg"] < vol["xg_exp"] else "more than")
+    total = (f"Added up, their chances at 5-on-5 were worth {vol['xg']:.1f} expected goals, {how} they would usually "
+             f"get against {O} ({vol['xg_exp']:.1f}).")
+    body = f"{shots} {quality} {total}"
+    return _item("chances", min(abs(z), FEW_SCORE), "rare", FEW_HEADS[0 if up else 1].format(T=T, O=O), body, ("quality", t, up))
 
 
 def _conversion(t: str, o: str, season: int) -> tuple[float, float] | None:
@@ -532,7 +608,8 @@ def candidates(rows: dict, a: str, h: str, score: dict, fp: dict, places: dict, 
             return u * ov / olg if u is not None and ov and olg else u
         r = rows[t]
         u, lg = level(t, "quality")
-        out.append(team_stat("quality", t, o, _quality(r), u, lg, places, against(u, lg, "qualityAllowed"), fp, season))
+        eq = against(u, lg, "qualityAllowed")
+        out.append(team_stat("quality", t, o, _quality(r), u, lg, places, eq, fp, season, vol=volume(r, t, o, fp, eq)))
         u, lg = level(t, "pp")
         out.append(team_stat("pp", t, o, _pp(r), u, lg, places, against(u, lg, "pk"), fp, season, score["pp_goals"][t]))
         u, lg = level(t, "physical")
