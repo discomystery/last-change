@@ -3,9 +3,11 @@
 Final games are fetched once and never again, except a shift chart that stops before the end of the game: the NHL
 fills shift charts in during and after play, so one saved soon after the final horn can be missing the last minutes
 (2026-10-10: CAR at CHI stopped at 13:05 of the third, PHI at BOS at 16:58). Those are fetched again on later runs
-until they cover the whole game. The play-by-play and boxscore are fetched once more after the game has settled
-(`SETTLE_HOURS` after puck drop): the NHL edits them after the horn (2026-10-14: DAL at COL's coach's challenge was
-saved as a plain offside and only later marked as a challenge that took a goal off; 9 of 18 games that week changed).
+until they cover the whole game. The play-by-play and boxscore are fetched again at set times after puck drop
+(`REPULL_HOURS`: 6 hours, then 1, 3, 7 and 14 days): the NHL edits them after the horn (2026-10-14: DAL at COL's coach's
+challenge was saved as a plain offside and only later marked as a challenge that took a goal off; 9 of 18 games that week
+changed), and keeps editing for days (2026-12-19: 71 of 124 games already refetched at 6 hours had changed since,
+69 shots moved between missed and on goal, 30 moved on the ice, 33 removed, 17 added).
 A boxscore saved before the NHL added the goalies' decisions is fetched again on each run until it has them (`undecided`).
 Raw responses are stored gzipped, untouched.
 """
@@ -82,17 +84,35 @@ def season_games(season: int, *, refresh: bool = False) -> list[dict]:
     return rows
 
 
-SETTLE_HOURS = 6  # after puck drop, when a game's play-by-play and boxscore are fetched one last time
-SETTLE_DAYS = 14  # only games this recent are settled (older ones were saved long after the edits)
+SETTLE_DAYS = 14  # boxscores still missing goalie decisions are fetched again for this long (`undecided`)
+REPULL_HOURS = (6, 24, 72, 168, 336)  # after puck drop, when a game's play-by-play and boxscore are fetched again
+REPULL_GRACE = timedelta(hours=48)  # a pass missed by more than this (no runs for days) is skipped, not made late
+SETTLE_HOURS = REPULL_HOURS[0]
 
 
 def _settled_path(season: int) -> Path:
     return RAW / str(season) / "settled.json"
 
 
-def _settled(season: int) -> set[int]:
+def _settled(season: int) -> dict[int, int]:
+    """{game id: how many of REPULL_HOURS' passes are done}. An older file was a plain list of games settled once."""
     p = _settled_path(season)
-    return set(json.loads(p.read_text())) if p.exists() else set()
+    if not p.exists():
+        return {}
+    data = json.loads(p.read_text())
+    if isinstance(data, list):
+        return {int(g): 1 for g in data}
+    return {int(g): int(n) for g, n in data.items()}
+
+
+def _write_settled(season: int, done: dict[int, int]) -> None:
+    _settled_path(season).write_text(json.dumps({str(g): done[g] for g in sorted(done)}))
+
+
+def _passes_due(start_utc: str, now: datetime) -> int:
+    """How many of REPULL_HOURS' passes a game that started at start_utc has reached by now."""
+    age = now - datetime.fromisoformat(start_utc.replace("Z", "+00:00"))
+    return sum(age >= timedelta(hours=h) for h in REPULL_HOURS)
 
 
 def _resettle_path(season: int) -> Path:
@@ -114,16 +134,35 @@ def resettle(season: int, game_ids) -> list[int]:
     return new
 
 
+def sweep_once(season: int) -> int:
+    """Ask, once a season, for every saved final game to be fetched again on this run (marker `repulled.json`): games
+    saved before REPULL_HOURS existed missed the NHL's later corrections (2026-12-19: Aho's goal in CAR at COL was why
+    this was checked; most games had changed since their one refetch). About one minute per 60 games."""
+    from pipeline.config import OFFLINE
+
+    marker = RAW / str(season) / "repulled.json"
+    if OFFLINE or marker.exists():
+        return 0
+    ids = [g["game_id"] for g in season_games(season) if g["state"] in FINAL_STATES and raw_path(season, "pbp", g["game_id"]).exists()]
+    new = resettle(season, ids)
+    marker.write_text(json.dumps({"rule": 1, "asked": len(new)}))
+    return len(new)
+
+
 def settle_due(season: int, game_id: int, start_utc: str | None, now: datetime | None = None) -> bool:
-    """True when a saved final game's play-by-play should be fetched once more: it started SETTLE_HOURS ago or more,
-    within the last SETTLE_DAYS, and has not been settled yet; or the self-check asked for it again (`resettle`)."""
+    """True when a saved final game's play-by-play and boxscore should be fetched again: it has reached a pass of
+    REPULL_HOURS it hasn't had yet (no later than REPULL_GRACE past that pass's time); or the self-check asked for it
+    again (`resettle`)."""
     if raw_path(season, "pbp", game_id).exists() and game_id in _resettle(season):
         return True
-    if not start_utc or not raw_path(season, "pbp", game_id).exists() or game_id in _settled(season):
+    if not start_utc or not raw_path(season, "pbp", game_id).exists():
         return False
     now = now or datetime.now(timezone.utc)
+    reached = _passes_due(start_utc, now)
+    if reached <= _settled(season).get(game_id, 0):
+        return False
     start = datetime.fromisoformat(start_utc.replace("Z", "+00:00"))
-    return timedelta(hours=SETTLE_HOURS) <= now - start <= timedelta(days=SETTLE_DAYS)
+    return now - start <= timedelta(hours=REPULL_HOURS[reached - 1]) + REPULL_GRACE
 
 
 def undecided(season: int, game_id: int, start_utc: str | None, now: datetime | None = None) -> bool:
@@ -161,8 +200,10 @@ def fetch_game(season: int, game_id: int, start_utc: str | None = None) -> int:
         made += 1
         fresh = fresh or kind == "shifts"
     if settle:
-        done = _settled(season) | {game_id}
-        _settled_path(season).write_text(json.dumps(sorted(done)))
+        done = _settled(season)
+        if start_utc:  # every pass reached so far counts as done: a late run makes one fetch, not several
+            done[game_id] = max(done.get(game_id, 0), _passes_due(start_utc, datetime.now(timezone.utc)))
+            _write_settled(season, done)
         again = _resettle(season)
         if game_id in again:
             _resettle_path(season).write_text(json.dumps(sorted(again - {game_id})))
