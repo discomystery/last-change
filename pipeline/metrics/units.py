@@ -1,7 +1,7 @@
 """Forward lines, defense pairs and special-teams usage across a season.
 
 Lines are chosen by 5-on-5 ice time together over a team's last ten games (fewer early in a season), then numbered
-by what each line is: its players' average 5-on-5 and power-play ice time a game (see `_by_role`).
+by what each line is: its players' scoring, with their 5-on-5 and power-play ice time as a second cue (see `_by_role`).
 
 Most nights a club dresses 12 forwards and 6 defensemen, but some go with 11 and 7 (about one team-game in ten in
 2026-27; Tampa Bay and Detroit nearly every night). Then one forward takes shifts on two lines, so the fourth line is
@@ -178,28 +178,46 @@ def label_of(sets: dict[str, set], players, kind: str) -> str | None:
     return best if score >= (2 if kind == "L" else 1) else None
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _player_games(season: int) -> pl.DataFrame | None:
     p = TABLES / str(season) / "player_game.parquet"
     return pl.read_parquet(p, columns=["game_id", "team_id", "player_id", "sec5", "sec_pp", "g", "a1", "a2"]) if p.exists() else None
 
 
+POINTS_K = 20  # games of last season's scoring a player's points a game this season is pulled toward
+POINTS_PRIOR = 0.4  # points a game for a player with under 20 games last season (about a typical NHL forward)
+POINTS_LAST_GP = 20
+
+
+@lru_cache(maxsize=2)
+def _last_points(season: int) -> dict[int, float]:
+    """Each player's points a game last season, for players with 20+ games in it (any club)."""
+    pg = _player_games(season - 1)
+    if pg is None:
+        return {}
+    t = pg.group_by("player_id").agg(gp=pl.len(), ppg=(pl.col("g") + pl.col("a1") + pl.col("a2")).sum() / pl.len())
+    return {r["player_id"]: r["ppg"] for r in t.iter_rows(named=True) if r["gp"] >= POINTS_LAST_GP}
+
+
 def _player_weight(season: int, tid: int, age: dict[int, int]) -> dict[str, tuple[float, float]]:
     """Each player's average 5-on-5 plus power-play ice time a game over the window (older games counting less, as for
-    the lines) and points a game this season, for numbering lines. Penalty-kill time is left out: it lifted checking
-    lines. Against NHL.com's projected first lines in 102 previews (2026-10-04 to 10-12), this numbering matched 81;
-    all-strength ice time 66, 5-on-5 alone 69, points 69, minutes together (the old rule) 57. Our four lines held
-    NHL.com's first line 99 times, so the misses are the order of two close top lines. Empty when the player table is
-    not built."""
+    the lines) and his points a game for the club this season up to the window's last game, pulled toward last season's
+    points a game with `POINTS_K` games (`POINTS_PRIOR` for a player with no full season behind him), for numbering
+    lines. Penalty-kill time is left out: it lifted checking lines. Empty when the player table is not built."""
     pg = _player_games(season)
     if pg is None:
         return {}
     pg = pg.filter(pl.col("team_id") == tid)
-    pts = pg.group_by("player_id").agg(((pl.col("g") + pl.col("a1") + pl.col("a2")).sum() / pl.len()).alias("ppg"))
+    games = _team_games(season).filter(pl.col("team_id") == tid)
+    upto = games.filter(pl.col("game_id").is_in(list(age)))["date"].max()
+    so_far = games.filter(pl.col("date") <= upto)["game_id"].to_list() if upto is not None else list(age)
+    pts = pg.filter(pl.col("game_id").is_in(so_far)).group_by("player_id").agg(
+        n=pl.len(), p=(pl.col("g") + pl.col("a1") + pl.col("a2")).sum())
+    last = _last_points(season)
+    pts = {r["player_id"]: (r["p"] + last.get(r["player_id"], POINTS_PRIOR) * POINTS_K) / (r["n"] + POINTS_K) for r in pts.iter_rows(named=True)}
     w = pg.filter(pl.col("game_id").is_in(list(age))).with_columns(w=DECAY ** pl.col("game_id").replace_strict(age))
     toi = w.group_by("player_id").agg((((pl.col("sec5") + pl.col("sec_pp")) * pl.col("w")).sum() / pl.col("w").sum()).alias("toi"))
-    pts = dict(pts.iter_rows())
-    return {str(pid): (t, pts.get(pid, 0.0)) for pid, t in toi.iter_rows()}
+    return {str(pid): (t, pts.get(pid, last.get(pid, POINTS_PRIOR))) for pid, t in toi.iter_rows()}
 
 
 @lru_cache(maxsize=2)
@@ -225,18 +243,41 @@ def game_lines(season: int, gu: pl.DataFrame, gid: int, team_id: int) -> list[tu
             for i, u in enumerate(_by_role(_pick(mine.filter(pl.col("kind") == kind), count, share=share and kind == "F"), weight), 1)]
 
 
+LINE_TOI_WEIGHT = 0.25  # forward lines: ice time counts a quarter as much as scoring (both as z-scores across the club's lines)
+
+
 def _by_role(chosen: list[dict], weight: dict[str, tuple[float, float]]) -> list[dict]:
-    """Number the chosen lines (or pairs) by their players' average ice time a game (`_player_weight`), then points: the first line
-    is the one the coach leans on most, as fans and NHL.com number them. Ranking by minutes together put a new top line
-    that had played one game at L4 and a long-running checking line at L1 (eye test, 2026-10-13: 11 of 32 teams' L1
-    was not the line whose players played most)."""
+    """Number the chosen lines (or pairs) so the first is the one fans and NHL.com call the first line.
+
+    Forward lines: by their players' points a game (this season pulled toward last season, `_player_weight`), with
+    the 5-on-5 plus power-play ice time of the line's two busiest players as a second cue at a quarter of the
+    weight, each as a z-score across the club's lines. Ice time alone missed clubs that roll four lines (KJ,
+    2026-12-18: Carolina's Aho line, with Carrier moved up from the fourth line, ranked second behind the Hall line
+    by minutes; NHL.com had it first). Against NHL.com's projected first lines in 819 previews (2026-27 to Dec 18):
+    this rule 86% (first half of the season 90%, second 83%; 85% with points alone or with the whole line's ice
+    time), ice time alone 78% (82%, 73%), points alone 85%, minutes together (the rule before Oct 13) 60%; OT time,
+    late close-game time, opening shifts and last season's ice time added nothing. Carolina's misses went from 13 of
+    25 to 1.
+
+    Defense pairs: by ice time, then points; points did not help there (pairs matched NHL.com 76% by ice time, 75%
+    with points)."""
     if not weight:
         return chosen
-    def key(u):
-        ps = u["unit"].split("-")
-        vals = [weight.get(p, (0.0, 0.0)) for p in ps]
-        return (-sum(v[0] for v in vals) / len(vals), -sum(v[1] for v in vals) / len(vals))
-    return sorted(chosen, key=key)
+    vals = [[weight.get(p, (0.0, 0.0)) for p in u["unit"].split("-")] for u in chosen]
+    toi = [sum(v[0] for v in vs) / len(vs) for vs in vals]
+    pts = [sum(v[1] for v in vs) / len(vs) for vs in vals]
+    if len(chosen) < 2 or not all(len(u["unit"].split("-")) == 3 for u in chosen):
+        order = sorted(range(len(chosen)), key=lambda i: (-toi[i], -pts[i]))
+        return [chosen[i] for i in order]
+
+    def z(xs):
+        m = sum(xs) / len(xs)
+        sd = (sum((x - m) ** 2 for x in xs) / len(xs)) ** 0.5
+        return [(x - m) / sd if sd else 0.0 for x in xs]
+    core = [sum(sorted(v[0] for v in vs)[-2:]) / 2 for vs in vals]  # the line's two busiest players: a winger moved up from the fourth line doesn't drag it down
+    score = [a + LINE_TOI_WEIGHT * b for a, b in zip(z(pts), z(core))]
+    order = sorted(range(len(chosen)), key=lambda i: (-score[i], -toi[i]))
+    return [chosen[i] for i in order]
 
 
 def usual(season: int) -> dict[int, dict]:
