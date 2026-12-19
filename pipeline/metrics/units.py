@@ -257,7 +257,11 @@ def _by_role(chosen: list[dict], weight: dict[str, tuple[float, float]]) -> list
     this rule 86% (first half of the season 90%, second 83%; 85% with points alone or with the whole line's ice
     time), ice time alone 78% (82%, 73%), points alone 85%, minutes together (the rule before Oct 13) 60%; OT time,
     late close-game time, opening shifts and last season's ice time added nothing. Carolina's misses went from 13 of
-    25 to 1.
+    25 to 1. A learned model over 30 such cues (ratings, power-play unit, zone starts, results together, key moments)
+    did no better on games it hadn't seen. Two checks that don't lean on NHL.com: home coaches' line matching against
+    the visitors' first line reads clearer (odd/even home games r 0.78 vs 0.67) and a matchup-call backtest over this
+    season held 64% of 232 calls (58% of 175 before). Following NHL.com's own last projection would match it 92%, but
+    the same backtest held only 56% (labels jumped whenever a projection was or wasn't saved), so it is not used.
 
     Defense pairs: by ice time, then points; points did not help there (pairs matched NHL.com 76% by ice time, 75%
     with points)."""
