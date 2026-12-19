@@ -51,7 +51,11 @@ def update(season: int) -> dict:
     from pipeline.ingest import careers, coaches, edge, game_stats, goalie_games, history, moneypuck, names, nhl, nhl_previews, records, rosters
     from pipeline.metrics import player_game, team_game, units, xg_model
 
-    out = {"ingest": nhl.ingest_season(season, refresh_schedule=season == CURRENT_SEASON)}
+    if season == CURRENT_SEASON:
+        out = {"repull_sweep": nhl.sweep_once(season)}  # once: every saved game fetched again for the NHL's later edits
+    else:
+        out = {}
+    out["ingest"] = nhl.ingest_season(season, refresh_schedule=season == CURRENT_SEASON)
     if season == CURRENT_SEASON:
         out["wikidata"] = names.fetch_wikidata()  # accented spellings of players' names, refreshed weekly
         out["siblings"] = names.fetch_siblings()  # brothers in the league, for game storylines
