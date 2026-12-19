@@ -43,3 +43,17 @@ def test_shuffled_lines(tmp_path, monkeypatch):
     # Third and fourth: last game's other two lines, new, showing that game's time.
     assert all(two[k]["new"] and two[k]["gp"] == 1 and two[k]["sec_pg"] == 100 for k in ("L3", "L4"))
     assert teams[2]["settled"]["F"] < 0.5 and teams[2]["settled"]["F_rank"] == 2
+
+
+def test_first_line_is_the_scoring_line_even_when_minutes_are_rolled():
+    """Carolina, 2026-12-18: the Hall line played a little more, but the Aho line (with Carrier moved up from the fourth
+    line) is the first line, as NHL.com listed it. Values are (5-on-5 + PP seconds a game, points a game)."""
+    from pipeline.metrics.units import _by_role
+    w = {"hall": (913, .69), "stank": (925, .77), "blake": (1000, .91),
+         "carrier": (707, .41), "aho": (838, 1.21), "svech": (904, .86),
+         "staal": (599, .39), "ehlers": (824, .88), "jarvis": (875, .90),
+         "jank": (575, .40), "mart": (692, .44), "rob": (561, .37)}
+    lines = [{"unit": u} for u in ("hall-stank-blake", "carrier-aho-svech", "staal-ehlers-jarvis", "jank-mart-rob")]
+    assert [u["unit"] for u in _by_role(lines, w)][:2] == ["carrier-aho-svech", "hall-stank-blake"]
+    pairs = [{"unit": "a-b"}, {"unit": "c-d"}]  # pairs keep ice-time order
+    assert [u["unit"] for u in _by_role(pairs, {"a": (900, .1), "b": (900, .1), "c": (1000, .0), "d": (1000, .0)})] == ["c-d", "a-b"]

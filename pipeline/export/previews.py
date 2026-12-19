@@ -60,7 +60,7 @@ RULES_VERSION = 26  # 1: the first rulebook, with ungraded "contrast" notes; 2: 
 # 26: who controls the chances (5-on-5 expected-goal share, told as who has the puck, never who wins), the Lately strip,
 #     the standings line and Key players (Sora, 2026-10-30)
 # 10: Sora's review notes: contrasts joined with "but", edges told plainly, "as far apart as two teams get" only for ranks 26+ apart, coach named first
-METHODS = 2  # 2: date cuts use the game's local date (late starts saw their own game). Bump when a change to the numbers behind previews (ratings, traits, chance model) should reach past ones
+METHODS = 3  # 2: date cuts use the game's local date (late starts saw their own game); 3: forward lines numbered by scoring first, ice time second (KJ, 2026-12-19, so past matchup calls use the right first lines). Bump when a change to the numbers behind previews (ratings, traits, chance model) should reach past ones
 # (offense trait, defense trait it runs into, what the offense does, what the defense does)
 CLASHES = [
     ("volume", "suppression", "shot volume", "shot suppression"),
