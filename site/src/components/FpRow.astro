@@ -50,17 +50,19 @@ const rank = (e: any) => !has(e) ? '–' : e.raw === undefined ? ordinal(e.rank)
         {two && <i></i>}
         {c[s.abbr].note && <p class="fpc-line fpr-note"><span>{two && <b>{s.place}: </b>}{c[s.abbr].note}</span></p>}
         {(['blend', 'season'] as const).map((mode) => {
-          const e = c[s.abbr][mode];
+          // Figures are always this season's; under Blended only the rank (and the dot) counts last season too.
+          const e = c[s.abbr][mode], x = c[s.abbr].season;
           const who = two ? <b>{s.place}: </b> : null;
+          const tail = mode === 'blend' ? ' this season' : '';
           return (
             <p class={`fpc-line m-${mode}`}>
-              {!has(e)
+              {!has(e) || !has(x)
                 ? <span>{who}nothing to show yet this season</span>
-                : e.raw === undefined
-                ? <><span>{who}{c.say(scoreTraits.has(c.key) ? e.index : e.v)}{avg}</span><em>{ordinal(e.rank)} of 32</em></>
+                : x.raw === undefined
+                ? <><span>{who}{c.say(scoreTraits.has(c.key) ? x.index : x.v)}{tail}{avg}</span><em>{ordinal(e.rank)} of 32</em></>
                 : <>
-                    <span class="a-adj">{who}{c.say(e.index)}{avg}</span><em class="a-adj">{ordinal(e.rank)} of 32</em>
-                    <span class="a-raw">{who}{e.raw.toFixed(1)} {rawWords[c.key]}</span><em class="a-raw">{ordinal(e.raw_rank)} of 32</em>
+                    <span class="a-adj">{who}{c.say(x.index)}{tail}{avg}</span><em class="a-adj">{ordinal(e.rank)} of 32</em>
+                    <span class="a-raw">{who}{x.raw.toFixed(1)} {rawWords[c.key]}{tail}</span><em class="a-raw">{ordinal(e.raw_rank)} of 32</em>
                   </>}
             </p>
           );

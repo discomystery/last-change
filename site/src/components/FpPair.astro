@@ -22,16 +22,19 @@ const { c, sides } = Astro.props;
       <li class={s.cls}>
         <i></i>
         {(['blend', 'season'] as const).map((mode) => {
-          const e = c[s.abbr][mode];
+          // Figures are always this season's; under Blended only the rank (and the dot above) counts last season too.
+          const e = c[s.abbr][mode], x = c[s.abbr].season;
+          const blank = (y: any) => y.v === null || y.v === undefined || (y.raw !== undefined && y.index === null);
+          const tail = mode === 'blend' ? ' this season' : '';
           return (
             <p class={`fpc-line m-${mode}`}>
-              {e.v === null || (e.raw !== undefined && e.index === null)
+              {blank(e) || blank(x)
                 ? <span><b>{s.place}:</b> nothing to show yet this season</span>
-                : e.raw === undefined
-                ? <><span><b>{s.place}:</b> {c.say(scoreTraits.has(c.key) ? e.index : e.v)}</span><em>{ordinal(e.rank)} of 32</em></>
+                : x.raw === undefined
+                ? <><span><b>{s.place}:</b> {c.say(scoreTraits.has(c.key) ? x.index : x.v)}{tail}</span><em>{ordinal(e.rank)} of 32</em></>
                 : <>
-                    <span class="a-adj"><b>{s.place}:</b> {c.say(e.index)}</span><em class="a-adj">{ordinal(e.rank)} of 32</em>
-                    <span class="a-raw"><b>{s.place}:</b> {e.raw.toFixed(1)} {rawWords[c.key]}</span><em class="a-raw">{ordinal(e.raw_rank)} of 32</em>
+                    <span class="a-adj"><b>{s.place}:</b> {c.say(x.index)}{tail}</span><em class="a-adj">{ordinal(e.rank)} of 32</em>
+                    <span class="a-raw"><b>{s.place}:</b> {x.raw.toFixed(1)} {rawWords[c.key]}{tail}</span><em class="a-raw">{ordinal(e.raw_rank)} of 32</em>
                   </>}
             </p>
           );

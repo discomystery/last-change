@@ -227,6 +227,8 @@ ${tiles.length ? `<div class="sc-sec" data-opt="1"><div style="display:flex;just
 
 export type GoalieCardData = {
   name: string; number: number | null; sub: string; own: Two; asOf: string; stats: [string | number, string][];
+  /** Whose figures: 'This season', or 'Last season' for a goalie who hasn't played yet. */
+  label?: string;
   quad: { mid: [number, number]; league: [number, number][]; mates: [number, number, string][]; me: [number, number, string] } | null;
   sv: { label: string; val: string; rank: string; dots: number[]; mates: number[]; me: number }[];
   work: ScaleLane[]; reb: ScaleLane | null; night: [number, number, number] | null; starts: number;
@@ -256,7 +258,7 @@ export function goalieCard(d: GoalieCardData, theme: Theme) {
   const night = n ? `<div class="bot"><div class="sc-kick k2">Night to night</div><p class="k2s">Goals saved above expected, ${d.starts} starts</p>
 <div class="sc-nsb">${n[0] ? `<i class="r" style="flex:${n[0]}"></i>` : ''}${n[1] ? `<i class="e" style="flex:${n[1]}"></i>` : ''}${n[2] ? `<i class="s" style="flex:${n[2]}"></i>` : ''}</div>
 <p class="sc-nsl"><span><b>${n[0]}</b> rough</span><span><b>${n[1]}</b> about expected</span><span><b>${n[2]}</b> strong</span></p></div>` : '';
-  const body = `${nameBlock('Goalie card · Blended', d.name, 88, d.sub, d.number)}
+  const body = `${nameBlock(`Goalie card · ${d.label ?? 'Blended'}`, d.name, 88, d.sub, d.number)}
 ${statRow(d.stats)}
 <div class="sc-g3"><div class="col">${d.quad ? `<div class="sc-kick k2">Helping, or hung out to dry?</div>${quadrant(d.quad, 408, 421)}` : ''}
 ${d.work.length ? `<div class="bot"><div class="sc-kick k2">In front of him</div>${d.work.map((l) => scale(l)).join('')}</div>` : ''}</div>

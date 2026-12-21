@@ -123,17 +123,26 @@ export const topShare = (pct: number) => {
 export const most = (n: number) => (n === 1 ? 'most' : `${ordinal(n)}-most`);
 
 /** Strengths and weak spots: confident departures from the position average, biggest first. */
+/** This season's entry to show in place of a blended figure, or null to keep the entry as it is. */
+export function here<T extends { v?: number | null }>(p: { games?: number }, season: T | null | undefined, mode: Mode): T | null {
+  return mode === 'blend' && (p.games ?? 0) > 0 && season && season.v !== null && season.v !== undefined ? season : null;
+}
+
 export function standouts(p: Skater, mode: Mode) {
   const out: { key: string; info: TraitInfo; pct: number; v: number; est?: Est; edge?: boolean; vs: string; rank?: number; of: number }[] = [];
   for (const [key, info] of Object.entries(TRAITS)) {
     const e = p.traits[key]?.[mode];
     if (!e || !e.ok) continue;
-    if ((e.pct >= 75 && e.lo >= 55) || (e.pct <= 25 && e.hi <= 45)) out.push({ key, info, pct: e.pct, v: e.index ?? e.v, est: e, vs: peerOf(key, e.vs ?? p.group), rank: e.rank, of: e.of });
+    // Figures are always this season's (KJ, 2026-12-21: blending is for rankings and trends, never for figures); the
+    // blend only picks and ranks the strengths. A player with no games this season keeps last season's figure.
+    const n = here(p, p.traits[key]?.season, mode) ?? e;
+    if ((e.pct >= 75 && e.lo >= 55) || (e.pct <= 25 && e.hi <= 45)) out.push({ key, info, pct: e.pct, v: n.index ?? n.v, est: { ...e, v: n.v, index: n.index, raw: n.raw }, vs: peerOf(key, e.vs ?? p.group), rank: e.rank, of: e.of });
   }
   for (const [key, info] of Object.entries(EDGE)) {
     const e = p.edge?.[mode]?.[key];
     if (!e || !e.ok) continue;
-    if (e.pct >= 85 || e.pct <= 15) out.push({ key, info, pct: e.pct, v: e.v, edge: true, vs: peerWord[e.vs ?? p.group], rank: e.rank, of: e.of });
+    const n = here(p, p.edge?.season?.[key], mode) ?? e;
+    if (e.pct >= 85 || e.pct <= 15) out.push({ key, info, pct: e.pct, v: n.v, edge: true, vs: peerWord[e.vs ?? p.group], rank: e.rank, of: e.of });
   }
   const best = out.filter((x) => x.pct >= 50).sort((a, b) => b.pct - a.pct).slice(0, 4);
   const worst = out.filter((x) => x.pct < 50).sort((a, b) => a.pct - b.pct).slice(0, 4);

@@ -13,6 +13,7 @@ import CallCard from '../../components/CallCard.astro';
 import GameTrail from '../../components/GameTrail.astro';
 import AreaShapes from '../../components/AreaShapes.astro';
 import ShotMap from '../../components/ShotMap.astro';
+import { RATE_ALONE, rateOf, leans } from '../../lib/goalieRate';
 import Quadrant from '../../components/Quadrant.astro';
 import Histogram from '../../components/Histogram.astro';
 import Pips from '../../components/Pips.astro';
@@ -126,14 +127,7 @@ const xMid = [...gx].sort((a, b) => a - b)[Math.floor(gx.length / 2)];
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0/, ''));
 const gModes = ['blend', 'season'] as const;
-// Goalie numbers are always this season's own (KJ, 2026-12-21: goaltending is streaky, and a blended save figure read
-// as this season's). Last season only steadies the RANKINGS (pips, markers, scale lanes), and only under Blended and
-// until he has RATE_ALONE starts this season. Picked by predicting the rest of 2024-25 and 2025-26 from a goalie's
-// first N starts (rank correlation, goals saved above expected and shots faced per 60): adding last season helped up
-// to about 15 starts; from 20 on this season alone did as well or better (GSAx at 20 starts 0.34 vs 0.18 blended).
-const RATE_ALONE = 20;
-const rateOf = (g: Goalie, mode: 'blend' | 'season') => (mode === 'season' || g.season.starts >= RATE_ALONE ? g.season : g.blend);
-const leans = (g: Goalie, mode: 'blend' | 'season') => mode === 'blend' && g.season.starts < RATE_ALONE;
+
 const gSay: Record<string, (g: GMode) => string> = {
   gsax: (g) => `${sgn(g.gsax)} goals saved above expected in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
@@ -228,7 +222,7 @@ import recapIndex from '../../../public/data/recaps/index.json';
   {deep && (<>
   <Section id="style" title="Playing style" placeholder={false} takeaway={`How ${place(away)} and ${place(home)} play, trait by trait, on the same scales.`}>
     <Fragment slot="explain">
-      <p class="note m-blend">Each scale runs from the league’s lowest team on the left to its highest on the right. Numbers blend last season with the {fpT[away].games} and {fpT[home].games} games played so far; anything that takes many games to show a real pattern leans more on last season.</p>
+      <p class="note m-blend">Each scale runs from the league’s lowest team on the left to its highest on the right. Every number is from this season’s {fpT[away].games} and {fpT[home].games} games. The dots and ranks blend in last season, leaning on it more for anything that takes many games to show a real pattern.</p>
       <p class="note m-season">This season only: {fpT[away].games} games for {place(away)}, {fpT[home].games} for {place(home)}. Expect these to swing a lot, which is why the likely ranges are so wide.</p>
       <p class="note">Shot volume, shots against and pace are weighted for the score and home ice, and forecheck pressure and physicality for each arena’s scorer, so all five are shown as scores; switch “Adjusted stats” to Recorded in the settings to see the numbers as recorded. <a href={`${base}methods/`}>How the arena adjustment works</a>.</p>
     </Fragment>
@@ -369,18 +363,19 @@ import recapIndex from '../../../public/data/recaps/index.json';
     </div>
     {stPanels.map(({ pp, pk }, i) => {
       const P = LN[pp]?.special, K = LN[pk]?.special;
-      const ppE = fpT[pp].dims.pp.blend, pkE = fpT[pk].dims.pk.blend;
+      // Figures are this season's; the rank counts last season too under Blended.
+      const ppE = fpT[pp].dims.pp.blend, pkE = fpT[pk].dims.pk.blend, ppS = fpT[pp].dims.pp.season, pkS = fpT[pk].dims.pk.season;
       return (
         <div class="stblock" data-pp={pp} hidden={i !== 0}>
           <h3 class="sub">{place(pp)} power play against {place(pk)} penalty kill</h3>
           <ul class="tiles">
             <li class:list={['card', 'tile', `t-${side(pp)}`]}>
-              <p class="tile-h"><i></i><span class="term" tabindex="0" data-tip="Expected goals per 60 minutes of 5-on-4 play, this season blended with last.">{place(pp)} power play</span></p>
-              <p class="tile-v"><strong>{ppE.v.toFixed(1)}</strong> <span class="n">expected goals per 60 · {ordinal(ppE.rank)} of 32</span></p>
+              <p class="tile-h"><i></i><span class="term" tabindex="0" data-tip="Expected goals per 60 minutes of 5-on-4 play this season. Under Blended, the rank also counts last season.">{place(pp)} power play</span></p>
+              {ppS?.v != null ? <><p class="tile-v m-blend"><strong>{ppS.v.toFixed(1)}</strong> <span class="n">expected goals per 60 this season · {ordinal(ppE.rank)} of 32 counting last season</span></p><p class="tile-v m-season"><strong>{ppS.v.toFixed(1)}</strong> <span class="n">expected goals per 60 this season · {ordinal(ppS.rank)} of 32</span></p></> : <p class="tile-v"><span class="n">No power-play time yet this season · {ordinal(ppE.rank)} of 32 counting last season</span></p>}
             </li>
             <li class:list={['card', 'tile', `t-${side(pk)}`]}>
-              <p class="tile-h"><i></i><span class="term" tabindex="0" data-tip="Expected goals allowed per 60 minutes of 4-on-5 play, this season blended with last. Lower is better.">{place(pk)} penalty kill</span></p>
-              <p class="tile-v"><strong>{pkE.v.toFixed(1)}</strong> <span class="n">expected goals allowed per 60 · {ordinal(pkE.rank)} of 32</span></p>
+              <p class="tile-h"><i></i><span class="term" tabindex="0" data-tip="Expected goals allowed per 60 minutes of 4-on-5 play this season. Lower is better. Under Blended, the rank also counts last season.">{place(pk)} penalty kill</span></p>
+              {pkS?.v != null ? <><p class="tile-v m-blend"><strong>{pkS.v.toFixed(1)}</strong> <span class="n">expected goals allowed per 60 this season · {ordinal(pkE.rank)} of 32 counting last season</span></p><p class="tile-v m-season"><strong>{pkS.v.toFixed(1)}</strong> <span class="n">expected goals allowed per 60 this season · {ordinal(pkS.rank)} of 32</span></p></> : <p class="tile-v"><span class="n">No penalty-kill time yet this season · {ordinal(pkE.rank)} of 32 counting last season</span></p>}
             </li>
           </ul>
           {P?.faceoff && <div class="card worth"><p class="mini-h">Worth knowing</p><ul><li><NoteText text={P.faceoff.text} names={(P.faceoff as any).names} /></li></ul></div>}
@@ -475,7 +470,7 @@ import recapIndex from '../../../public/data/recaps/index.json';
                   }))}
                 </div>
                 <ul class="gsays">
-                  {order.flatMap((a) => goaliesOf(a).map((g, gi) => <li class={`t-${side(a)}`} data-goalie={g.id} hidden={gi !== 0}><i></i><span><b>{g.name}:</b> {((w) => (w === '–' ? w : `${w} this season`))(gSay[t.key](g.season))}{rateOf(g, mode).pct[t.key] === null && <em> (too few starts to place)</em>}</span></li>))}
+                  {order.flatMap((a) => goaliesOf(a).map((g, gi) => <li class={`t-${side(a)}`} data-goalie={g.id} hidden={gi !== 0}><i></i><span><b>{g.name}:</b> {((w) => (w === '–' ? w : `this season, ${w}`))(gSay[t.key](g.season))}{rateOf(g, mode).pct[t.key] === null && <em> (too few starts to place)</em>}</span></li>))}
                 </ul>
               </li>
             ))}
@@ -508,10 +503,12 @@ import recapIndex from '../../../public/data/recaps/index.json';
     </div>
     {(['for', 'against'] as const).map((sd, si) => (
       <div data-src={sd} hidden={si !== 0}>
-        {gModes.map(([mode, words]) => {
+        {/* Goal mixes are mostly luck, and a share blended over two seasons read as this season's: this season's goals
+            under both Seasons settings (KJ, 2026-12-21: blending is for rankings and trends, never for figures). */}
+        {([['season', 'this season']] as const).map(([mode, words]) => {
           const got = order.map((a) => SR[a]?.sources?.[mode]?.[sd]);
           return (
-            <div class={`gmode m-${mode}`}>
+            <div>
               <div class="card">
                 <ul class="srows">
                   {srcInfo.map(([k, label, tip]) => {
@@ -545,7 +542,7 @@ import recapIndex from '../../../public/data/recaps/index.json';
   <aside class="card about" id="notes" aria-labelledby="notes-h">
     <h2 class="box-h" id="notes-h">About these numbers</h2>
     <div class="about-cols">
-      <p class="m-blend"><strong>Blended with last season.</strong> A few games can say a lot about a team or almost nothing, so most numbers mix this season with last. {place(away)} has played {fpT[away].games} games and {place(home)} {fpT[home].games}; anything that takes many games to show a real pattern leans more on last season. Pick “This season” under Seasons in the settings to see this season alone. <a href={`${base}methods/#blend`}>How blending works</a></p>
+      <p class="m-blend"><strong>Rankings blended with last season.</strong> A few games can say a lot about a team or almost nothing, so the dots and ranks mix this season with last. The numbers themselves are always this season’s. {place(away)} has played {fpT[away].games} games and {place(home)} {fpT[home].games}; anything that takes many games to show a real pattern leans more on last season. Pick “This season” under Seasons in the settings to see this season alone. <a href={`${base}methods/#blend`}>How blending works</a></p>
       <p class="m-season"><strong>This season only.</strong> These numbers use only {place(away)}’s {fpT[away].games} games and {place(home)}’s {fpT[home].games}, so expect them to swing. Pick “Blended” under Seasons in the settings to mix in last season, which steadies anything that takes many games to show a real pattern. <a href={`${base}methods/#blend`}>How blending works</a></p>
       <p><strong>Adjusted for the arena.</strong> Hits, giveaways, takeaways and blocked shots are counted by each arena’s scorer, and some buildings count far more than others. Those numbers, and anything built on them, are corrected for the arena and shown as a score where 100 is league average. Pick “Recorded” under Adjusted stats to see the counts as they were written down. <a href={`${base}methods/#arena`}>How the arena correction works</a></p>
     </div>
@@ -592,6 +589,7 @@ import recapIndex from '../../../public/data/recaps/index.json';
   .tile-h { display: flex; align-items: center; gap: 8px; font: 600 14px var(--ui); }
   .tile-h i, .st-h i, .gname i { width: 10px; height: 10px; border-radius: 50%; background: var(--team); flex: none; }
   .tile-v strong { font: 700 28px/1 var(--display); }
+  .tile-v.m-season { flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
   .st-h { display: flex; align-items: center; gap: 8px; }
   .g3 { display: grid; gap: 12px; margin-top: 18px; }
   @media (min-width: 900px) { .g3 { grid-template-columns: 1fr 1.15fr 1fr; } }
@@ -601,9 +599,6 @@ import recapIndex from '../../../public/data/recaps/index.json';
   .g3 > [hidden], .gnights > [hidden], .fpc [hidden] { display: none; }
   .gmid { display: flex; flex-direction: column; justify-content: center; }
   .gname { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .gname .gseason { font-weight: 600; color: var(--ink-2); }
-  .glean { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -4px 0 10px; }
-  .chart-sub { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -6px 0 10px; }
   .gsays { display: grid; gap: 6px; font: 400 14px/1.4 var(--ui); }
   .gsays li { display: grid; grid-template-columns: 10px 1fr; gap: 8px; align-items: baseline; }
   .gsays i { width: 10px; height: 10px; border-radius: 50%; background: var(--team); }

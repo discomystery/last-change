@@ -33,9 +33,12 @@ if (!isG && p.traits && p.stats?.season) {
     const by = Object.fromEntries(all.map((x) => [x.key, x]));
     const two = ['inOn', 'pp', 'goals', 'shots'].map((k) => by[k]).filter((x) => x && x.den > 0).slice(0, 2);
     const max = Math.max(1, ...two.flatMap((x) => x.mates.map((m) => m[1])), ...two.map((x) => x.v)) * 1.08;
+    // The share and counts are this season's (blending is for rankings, never figures); the tier and rank may blend.
+    const now = Object.fromEntries(((p.carries?.tiles?.season ?? []) as typeof all).map((x) => [x.key, x]));
     return two.map((x) => {
       const tier = x.rank == null ? null : TIERS.find(([n]) => x.rank! <= n)!;
-      return { label: INFO[x.key][0], v: x.v, sub: `${x.num} of ${x.den} ${INFO[x.key][1]}${x.rank != null ? ` · ${ordinal(x.rank)} in the NHL` : ''}`,
+      const n = mode === 'blend' && now[x.key]?.den ? now[x.key] : x;
+      return { label: INFO[x.key][0], v: n.v, sub: `${n.num} of ${n.den} ${INFO[x.key][1]}${x.rank != null ? ` · ${ordinal(x.rank)} in the NHL` : ''}`,
         tier: tier?.[1] ?? null, cls: tier?.[2] ?? 'v5', mates: x.mates.map((m) => [Math.round((1000 * m[1]) / max) / 10, !!m[2]] as [number, boolean]) };
     });
   };

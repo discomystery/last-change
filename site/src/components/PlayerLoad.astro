@@ -91,20 +91,25 @@ const sgn = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
         <ul class="ld-tiles">
           {c.tiles[m].map((t: any) => { const info = INFO[t.key]; if (!t.den) return (
             <li class="card ld-tile"><p class="ld-h">{info.label}</p><p class="ld-big">–</p><p class="ld-of">No {info.of} for {place} in his games yet</p></li>
-          ); const L = lane(t); return (
+          ); const L = lane(t);
+          // The share and counts are this season's under both settings; under Blended only the verdict, the rank and
+          // the dots count last season too (KJ, 2026-12-21: blending is for rankings and trends, never for figures).
+          const ts = m === 'blend' && !idle ? c.tiles.season?.find((x: any) => x.key === t.key && x.den) : null;
+          const n = ts ?? t;
+          return (
             <li class="card ld-tile">
               <p class="ld-h"><span class="term" tabindex="0" data-tip={info.tip(mw)}>{info.label}</span></p>
-              <p class="ld-big">{pct(t.v)}{L.tier && <span class:list={['ld-verdict chip phrase', { solid: L.tier[2] === 'v1' }]} tabindex="0" data-tip={TIER_TIP}>{L.tier[1]}</span>}</p>
-              {!L.tier ? <p class="ld-of">{t.num} of {t.den.toLocaleString('en-US')} · not a power-play regular</p> : <p class="ld-of">{t.num} of {t.den.toLocaleString('en-US')} · <span class="term" tabindex="0" data-tip={`Among ${t.of} skaters who have played at least ${m === 'blend' ? '20 games over the two seasons' : '3 games this season'}${t.key === 'pp' ? ' and are regulars on the power play' : ''}.`}>{ordinal(t.rank)} in NHL</span></p>}
-              <div class="ld-dots" role="img" aria-label={`${pct(t.v)}, against ${place} teammates`}>
-                {t.mates.map(([name, v, me]: any) => me ? <b style={`left:${L.at(v)}%`} tabindex="0" data-tip={`${name}: ${v}%`}></b> : <i style={`left:${L.at(v)}%`} tabindex="0" data-tip={`${name}: ${v}%`}></i>)}
+              <p class="ld-big">{pct(n.v)}{L.tier && <span class:list={['ld-verdict chip phrase', { solid: L.tier[2] === 'v1' }]} tabindex="0" data-tip={TIER_TIP}>{L.tier[1]}</span>}</p>
+              {!L.tier ? <p class="ld-of">{n.num} of {n.den.toLocaleString('en-US')}{ts && ' this season'} · not a power-play regular</p> : <p class="ld-of">{n.num} of {n.den.toLocaleString('en-US')}{ts && ' this season'} · <span class="term" tabindex="0" data-tip={`Among ${t.of} skaters who have played at least ${m === 'blend' ? '20 games over the two seasons' : '3 games this season'}${t.key === 'pp' ? ' and are regulars on the power play' : ''}.`}>{ordinal(t.rank)} in NHL</span></p>}
+              <div class="ld-dots" role="img" aria-label={`${pct(n.v)}, against ${place} teammates`}>
+                {t.mates.map(([name, v, me]: any) => { const tip = m === 'blend' ? `${name}, over this season and last` : `${name}: ${v}%`; return me ? <b style={`left:${L.at(v)}%`} tabindex="0" data-tip={tip}></b> : <i style={`left:${L.at(v)}%`} tabindex="0" data-tip={tip}></i>; })}
                 {L.next && <em style={`left:${Math.min(88, Math.max(12, L.at(L.next[1])))}%`}>{last(L.next[0])}</em>}
               </div>
             </li>
           ); })}
         </ul>
       ) : <p class="note">{idle ? 'He hasn’t played this season. Pick “Blended” in the settings to see what he carried last season.' : 'No games this season yet.'}</p>}
-      {m === 'blend' && moved && c.tiles.blend && <p class="note">Blended includes his games for {moved} last season, counted against {moved}’s goals and shots. Switch to this season for {place} alone.</p>}
+      {m === 'blend' && c.tiles.blend && !idle && <p class="note">The shares are this season’s. The verdicts, ranks and dots also count last season{moved ? `, including his games for ${moved}, counted against ${moved}’s goals and shots` : ''}.</p>}
     </div>
   ))}
   <div class="card ld-jobs">
@@ -136,7 +141,7 @@ const sgn = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
       {out && out.missed ? <Explain id="ld-out" tag="p" class="chart-title" title="When he’s been out"><p class="n">{out.missed < 10 ? `${out.missed} ${out.missed === 1 ? 'game is' : 'games is'} far too few to read much into: short stretches swing either way by luck.` : 'Even over this many games, results swing a lot by luck, and other players come and go too.'}</p></Explain> : <p class="chart-title">When he’s been out</p>}
       {out && out.missed ? (
         <>
-          <p class="ld-say">He missed <strong>{out.missed} {out.missed === 1 ? 'game' : 'games'}</strong> {span}. {place} won {out.without.won} of {out.missed === 1 ? 'it' : 'them'}.</p>
+          <p class="ld-say">Over this season and last, he missed <strong>{out.missed} {out.missed === 1 ? 'game' : 'games'}</strong> {span}. {place} won {out.without.won} of {out.missed === 1 ? 'it' : 'them'}.</p>
           {(() => {
             // The gap lane: his usual team as an open ring, the games without him as the dot, the bar over the difference.
             const m = Math.max(0.8, Math.abs(out.with.xgd), Math.abs(out.without.xgd)) * 1.15;
