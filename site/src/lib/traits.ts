@@ -43,8 +43,8 @@ const aPct = (v: number) => { const s = `${f1(100 * v)}%`; return (s[0] === '8' 
 const someTeam = Object.values((fingerprints as any).teams)[0] as { dims: Record<string, { blend: Record<string, unknown> }> } | undefined;
 export const scoreTraits = new Set(Object.entries(someTeam?.dims ?? {}).filter(([, d]) => d.blend && 'raw' in d.blend).map(([k]) => k));
 export const rawWords: Record<string, string> = {
-  volume: 'shot attempts per 60', suppression: 'shot attempts allowed per 60', pace: 'shots per 60, both teams combined',
-  physical: 'hits recorded per 60', forecheck: 'forecheck plays recorded per 60',
+  volume: 'SAT/60', suppression: 'SAT against/60', pace: 'shots/60, both teams combined',
+  physical: 'HIT/60 recorded', forecheck: 'forecheck plays/60 recorded',
 };
 export const fpGroups = ['Offense', 'Defense', 'Tempo and edge', 'Special teams'];
 const fpMeta: Record<string, FpMeta> = {
@@ -57,21 +57,21 @@ const fpMeta: Record<string, FpMeta> = {
   shotsThrough: { group: 'Offense', lo: 'Blocked often', hi: 'Gets it through', say: (v) => `${f1(v)}% of shot attempts get past the blockers` },
   suppression: { group: 'Defense', lo: 'Porous', hi: 'Stingy', say: (v) => `shots-against score ${Math.round(v)}` },
   qualityAllowed: { group: 'Defense', lo: 'Exposed', hi: 'Sheltered', say: (v) => `${aPct(v)} chance of scoring per shot against` },
-  breakdowns: { group: 'Defense', lo: 'Fire drill', hi: 'Composed', say: (v) => `${v.toFixed(2)} defensive breakdowns per 60` },
+  breakdowns: { group: 'Defense', lo: 'Fire drill', hi: 'Composed', say: (v) => `${v.toFixed(2)} defensive breakdowns/60` },
   longShifts: { group: 'Defense', lo: 'Pinned', hi: 'Fresh legs', say: (v) => `${f1(v)}% of shots against come on long shifts` },
   blocking: { group: 'Defense', lo: 'Rarely block', hi: 'Shot blockers', say: (v) => `${f1(v)}% of shot attempts against blocked` },
   pointAllowed: { group: 'Defense', lo: 'Point covered', hi: 'Guard the net', say: (v) => `${f1(v)}% of attempts against by defensemen` },
-  icing: { group: 'Defense', lo: 'Ices often', hi: 'Rarely ices', say: (v) => `${f1(v)} icings per 60 at 5-on-5` },
-  goalie: { group: 'Defense', lo: 'Sieve', hi: 'Wall', say: (v) => `${Math.abs(v) < 0.005 ? '' : v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} goals saved above expected per 60` },
+  icing: { group: 'Defense', lo: 'Ices often', hi: 'Rarely ices', say: (v) => `${f1(v)} icings/60 at 5-on-5` },
+  goalie: { group: 'Defense', lo: 'Sieve', hi: 'Wall', say: (v) => `${Math.abs(v) < 0.005 ? '' : v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} GSAx/60` },
   pace: { group: 'Tempo and edge', lo: 'Slog', hi: 'Track meet', say: (v) => `pace score ${Math.round(v)}` },
   forecheck: { group: 'Tempo and edge', lo: 'Passive', hi: 'Hounding', say: (v) => `forecheck score ${Math.round(v)}` },
   physical: { group: 'Tempo and edge', lo: 'Finesse', hi: 'Bruising', say: (v) => `hit score ${Math.round(v)}` },
-  rough: { group: 'Tempo and edge', lo: 'Calm', hi: 'Chippy', say: (v) => `${v.toFixed(2)} body-contact penalties per 60` },
+  rough: { group: 'Tempo and edge', lo: 'Calm', hi: 'Chippy', say: (v) => `${v.toFixed(2)} body-contact penalties/60` },
   depth: { group: 'Tempo and edge', lo: 'Top-heavy', hi: 'Deep', say: (v) => `bottom six get ${f1(v)}% of forwards’ 5-on-5 time` },
-  pp: { group: 'Special teams', lo: 'Harmless', hi: 'Lethal', say: (v) => `${f1(v)} expected goals per 60 on the power play` },
-  pk: { group: 'Special teams', lo: 'Leaky', hi: 'Airtight', say: (v) => `${f1(v)} expected goals against per 60 on the kill` },
-  powerKill: { group: 'Special teams', lo: 'Bunkered', hi: 'Predatory', say: (v) => `${f1(v)} expected goals created per 60 on the kill` },
-  discipline: { group: 'Special teams', lo: 'Reckless', hi: 'Clean', say: (v) => `${Math.abs(v).toFixed(2)} ${v >= 0 ? 'more penalties drawn than taken' : 'more penalties taken than drawn'} per 60` },
+  pp: { group: 'Special teams', lo: 'Harmless', hi: 'Lethal', say: (v) => `${f1(v)} xG/60 on the PP` },
+  pk: { group: 'Special teams', lo: 'Leaky', hi: 'Airtight', say: (v) => `${f1(v)} xGA/60 on the PK` },
+  powerKill: { group: 'Special teams', lo: 'Bunkered', hi: 'Predatory', say: (v) => `${f1(v)} xGF/60 on the PK` },
+  discipline: { group: 'Special teams', lo: 'Reckless', hi: 'Clean', say: (v) => `${Math.abs(v).toFixed(2)} ${v >= 0 ? 'more penalties drawn than taken' : 'more penalties taken than drawn'}/60` },
 };
 
 /** Labels, tooltips, scale ends and plain-language wording for each fingerprint trait. */

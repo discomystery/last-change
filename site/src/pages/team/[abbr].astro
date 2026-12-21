@@ -404,7 +404,7 @@ const coachSince = coach && (team as any).coach_since
             <h3 class="st-h">Power play</h3>
             {sp.pp.map((u, k) => (
               <div class="stunit">
-                <p class="stunit-h"><span class="unit-label">{u.label}</span><span class="n term" tabindex="0" data-tip="Share of the team’s power-play time with this unit’s quarterback on the ice. A unit is its quarterback plus the four players most often out with him.">{u.share}% of the time</span></p><p class="stunit-rate"><span>Creates <strong>{u.rate.toFixed(1)}</strong> expected goals per 60</span><Pips pct={u.pct ?? 50} tip={`Creates ${u.rate.toFixed(1)} expected goals per 60, ${compared(u.pct ?? 50, 'more than', 'less than', `${k ? 'second' : 'top'} power-play units`, true)}. ${mmss(u.seconds)} on the ice.`} /></p>
+                <p class="stunit-h"><span class="unit-label">{u.label}</span><span class="n term" tabindex="0" data-tip="Share of the team’s power-play time with this unit’s quarterback on the ice. A unit is its quarterback plus the four players most often out with him.">{u.share}% of the time</span></p><p class="stunit-rate"><span><strong>{u.rate.toFixed(1)}</strong> xG/60</span><Pips pct={u.pct ?? 50} tip={`Creates ${u.rate.toFixed(1)} expected goals per 60, ${compared(u.pct ?? 50, 'more than', 'less than', `${k ? 'second' : 'top'} power-play units`, true)}. ${mmss(u.seconds)} on the ice.`} /></p>
                 <ul class="roles-list">{u.players.map((pl) => <li><span><span class="plink" tabindex="0" data-shooter={pl.id}>{pl.name}</span>{pl.after && <span class="n both term" tabindex="0" data-tip={`${pl.after} usually takes the faceoff, then changes for ${pl.name} once play is under way. Their ice time is counted together here.`}>({pl.after})</span>}{pl.both && <span class="n both term" tabindex="0" data-tip="He regularly stays out when the units change, so he is listed on both.">both units</span>}</span>{pl.role && <span class="chip tag" tabindex="0" data-tip={roleTip[pl.role]}>{pl.role}</span>}</li>)}</ul>
               </div>
             ))}
@@ -415,8 +415,8 @@ const coachSince = coach && (team as any).coach_since
           </div>
           <div class="card">
             <h3 class="st-h">Penalty kill</h3>
-            <p class="n m-blend">Kills allow {mine.dims.pk.season.v.toFixed(1)} expected goals per 60 this season, {ordinal(mine.dims.pk.blend.rank)} of 32 counting last season too.</p>
-            <p class="n m-season">Kills allow {mine.dims.pk.season.v.toFixed(1)} expected goals per 60, {ordinal(mine.dims.pk.season.rank)} of 32 this season.</p>
+            <p class="n m-blend">Kills allow {mine.dims.pk.season.v.toFixed(1)} xGA/60 this season, {ordinal(mine.dims.pk.blend.rank)} of 32 counting last season too.</p>
+            <p class="n m-season">Kills allow {mine.dims.pk.season.v.toFixed(1)} xGA/60, {ordinal(mine.dims.pk.season.rank)} of 32 this season.</p>
             <PkRoles roles={(sp as any).pk_roles} />
           </div>
         </div>
@@ -449,13 +449,13 @@ const coachSince = coach && (team as any).coach_since
                       <div class="ghead">
                         <div class="ghead-text">
                           <p class="gname"><PLink id={g.id} name={g.name} /><span class="n"><b class="gseason">This season:</b> {x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots faced</span></p>
-                          <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots${leans(g, mode) ? ', ranked over this season and last' : ''}: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                          <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">GSAx</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots${leans(g, mode) ? ', ranked over this season and last' : ''}: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
                           {leans(g, mode) && !few && <p class="glean">Dots rank him on this season and last until he has {RATE_ALONE} starts. The numbers are this season’s alone.</p>}
                         </div>
                         <Portrait id={g.id} size={96} class="g-photo" />
                       </div>
                       <dl class="gkv">
-                        {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger save %</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
+                        {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger SV%</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
                         <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60} {!few && <Marker pct={r.pct.busy!} tip={`${compared(r.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
                         <div><dt><span class="term" tabindex="0" data-tip="Dangerous chances the team gives up in front of him within seconds of losing the puck, per 60 minutes. A stand-in for chances he faces alone; public data cannot see where defenders are.">Defensive breakdowns per 60</span></dt><dd>{x.bd60} {!few && <Marker pct={r.pct.breakdowns!} tip={`${r.pct.breakdowns! > 55 ? `His team breaks down in front of him more often than ${r.pct.breakdowns}% of goalies’ teams do` : r.pct.breakdowns! < 45 ? `His team breaks down in front of him less often than ${100 - r.pct.breakdowns!}% of goalies’ teams do` : 'His team breaks down in front of him about as often as most'}.`} />}</dd></div>
                         <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={r.pct.steady!} tip={`${compared(r.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
@@ -483,7 +483,7 @@ const coachSince = coach && (team as any).coach_since
                     <div class="card gnight">
                       <dl class="gkv">
                         <div><dt><span class="term" tabindex="0" data-tip="Share of starts with a save percentage under .850.">Really bad starts</span></dt><dd>{x.rbs === null ? '–' : `${x.rbs}%`}</dd></div>
-                        <div><dt>Overall save %</dt><dd>{svp(x.sv)}</dd></div>
+                        <div><dt>Overall SV%</dt><dd>{svp(x.sv)}</dd></div>
                       </dl>
                     </div>
                   </details>

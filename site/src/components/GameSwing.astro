@@ -84,7 +84,7 @@ const last = (r?: Row) => r?.name.replace(/^.\. /, '') ?? '?';
 const peer: Record<string, string> = { D: 'defensemen', G: 'goalies' };
 const tip = (r: Row) => {
   const where = r.pct == null ? '' : ` Better than ${r.pct}% of nights by ${peer[r.pos] ?? 'forwards'} last season.`;
-  if (r.pos === 'G') return `${one(r.score)} goals saved above expected.${where}`;
+  if (r.pos === 'G') return `${one(r.score)} GSAx (goals saved above expected).${where}`;
   const p = r.parts;
   return `Scoresheet ${one(p.sheet ?? 0)}. At 5-on-5 ${one(val(r, 'play'))}. Special teams ${one(p.special ?? 0)}.${where}`;
 };
