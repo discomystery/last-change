@@ -186,6 +186,17 @@ const base = import.meta.env.BASE_URL;
       else if (r.head) a.append(el('h4', null, r.head));
       else if (r.note) a.append(el('h4', null, r.note));
       if (!r.pending && r.story) a.append(el('p', 'mini-story', r.story));
+      if (kind === 'result' && !r.pending) {
+        const gl = el('div', 'mini-fx');
+        a.append(gl);
+        const fill = () => get(`flow/${r.id}`).then((f) => {
+          if (!f?.shots) { gl.remove(); return; }
+          const C = [colourOf(r.away, g) ?? 'var(--ink)', colourOf(r.home, g) ?? 'var(--ink)'];
+          gl.replaceChildren(goalLine(r, f, C));
+        });
+        const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); fill(); } }, { rootMargin: '0px 600px' });
+        io.observe(gl);
+      }
       a.append(el('span', 'mini-go', kind === 'result' ? (RECAP.has(r.id) ? 'Post-game ›' : 'That day’s games ›') : (r.preview ? 'Preview ›' : 'That day’s games ›')));
       window.lcLive.paint(a);
       return a;
@@ -226,52 +237,59 @@ const base = import.meta.env.BASE_URL;
     const sv = (tag, at, parent) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(at)) n.setAttribute(k, v); parent?.append(n); return n; };
     const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     const perOf = (t) => (t < 3600 ? ['1st', '2nd', '3rd'][Math.floor(t / 1200)] : 'overtime');
+    // When the goals came: the live card's goal line, visitors above, the home team below, power-play goals hollow.
+    const goalLine = (r, f, C) => {
+      const nm = new Map([...(f.players ?? []), ...(f.goalies ?? [])].map((p) => [p.id, p.n]));
+      const goals = f.shots.filter((s) => s[3]);
+      const len = Math.max(3600, f.len ?? 3600);
+      const pct = (sec) => `${((Math.min(sec, len) / len) * 100).toFixed(2)}%`;
+      // when the goals came: visitors above the line, the home team below, power-play goals hollow
+      const line = el('div', 'lc-line');
+      line.setAttribute('role', 'img');
+      line.setAttribute('aria-label', `Goals: ${goals.map((s) => `${s[1] ? r.home : r.away} ${perOf(s[0])} ${mmss(s[0] % 1200)}`).join(', ') || 'none'}`);
+      line.append(el('span', 'lc-track'));
+      for (let b = 1200; b < len; b += 1200) { const t = el('span', 'lc-tick'); t.style.left = pct(b); line.append(t); }
+      for (const s of goals) {
+        const pp = s[8] === 1 || (s[8] == null && (f.pp ?? []).some(([h, a, b]) => h === s[1] && s[0] >= a && s[0] <= b));
+        const d = el('span', `lc-goal ${s[1] ? 'home' : 'away'}${pp ? ' pp' : ''}`);
+        d.style.left = pct(s[0]);
+        d.style.setProperty('--t', C[s[1]]);
+        const team = s[1] ? r.home : r.away;
+        d.dataset.tip = `${nm.get(s[6]) ?? 'Goal'}, ${team}, ${s[0] >= 3600 ? 'overtime' : perOf(s[0])} ${mmss(s[0] >= 3600 ? s[0] - 3600 : s[0] % 1200)}${pp ? ' (power play)' : ''}`;
+        line.append(d);
+      }
+      const pers = el('div', 'lc-pers');
+      ['1st', '2nd', '3rd', ...(len > 3600 ? ['OT'] : [])].forEach((t) => { const p = el('span', null, t); p.style.width = pct(t === 'OT' ? len - 3600 : 1200); pers.append(p); });
+      const wrap = el('div', 'fx-sec');
+      wrap.append(line, pers);
+      return wrap;
+    };
     const flowPanel = (r, fx) => {
       const g = { away: r.away, home: r.home };
       const C = [colourOf(r.away, g) ?? 'var(--ink)', colourOf(r.home, g) ?? 'var(--ink)'];
       get(`flow/${r.id}`).then((f) => {
         if (!f?.shots?.length) { fx.parentElement?.classList.remove('has-fx'); fx.remove(); return; }
-        const nm = new Map([...(f.players ?? []), ...(f.goalies ?? [])].map((p) => [p.id, p.n]));
-        const goals = f.shots.filter((s) => s[3]);
-        const len = Math.max(3600, f.len ?? 3600);
-        const pct = (sec) => `${((Math.min(sec, len) / len) * 100).toFixed(2)}%`;
-        // when the goals came: visitors above the line, the home team below, power-play goals hollow
-        const sec1 = el('div', 'fx-sec');
-        sec1.append(el('span', 'mini-h', 'When the goals came'));
-        const line = el('div', 'lc-line');
-        line.setAttribute('role', 'img');
-        line.setAttribute('aria-label', `Goals: ${goals.map((s) => `${s[1] ? r.home : r.away} ${perOf(s[0])} ${mmss(s[0] % 1200)}`).join(', ') || 'none'}`);
-        line.append(el('span', 'lc-track'));
-        for (let b = 1200; b < len; b += 1200) { const t = el('span', 'lc-tick'); t.style.left = pct(b); line.append(t); }
-        for (const s of goals) {
-          const pp = s[8] === 1 || (s[8] == null && (f.pp ?? []).some(([h, a, b]) => h === s[1] && s[0] >= a && s[0] <= b));
-          const d = el('span', `lc-goal ${s[1] ? 'home' : 'away'}${pp ? ' pp' : ''}`);
-          d.style.left = pct(s[0]);
-          d.style.setProperty('--t', C[s[1]]);
-          const team = s[1] ? r.home : r.away;
-          d.dataset.tip = `${nm.get(s[6]) ?? 'Goal'}, ${team}, ${s[0] >= 3600 ? 'overtime' : perOf(s[0])} ${mmss(s[0] >= 3600 ? s[0] - 3600 : s[0] % 1200)}${pp ? ' (power play)' : ''}`;
-          line.append(d);
-        }
-        const pers = el('div', 'lc-pers');
-        ['1st', '2nd', '3rd', ...(len > 3600 ? ['OT'] : [])].forEach((t) => { const p = el('span', null, t); p.style.width = pct(t === 'OT' ? len - 3600 : 1200); pers.append(p); });
-        sec1.append(line, pers);
+        const sec1 = goalLine(r, f, C);
         // where they came from: home shots attack the right-hand net, visitors' the left (as on the post-game rink)
         const sec2 = el('div', 'fx-sec');
-        sec2.append(el('span', 'mini-h', 'Where the chances came from'));
         const svg = sv('svg', { viewBox: '-101 -43.5 202 87', class: 'fx-rink', role: 'img', 'aria-label': `Shot map: ${r.away} shooting at the left net, ${r.home} at the right. Bigger dots were better chances; goals are ringed.` });
         const RINK = 'M-72 -42.5H72A28 28 0 0 1 100 -14.5V14.5A28 28 0 0 1 72 42.5H-72A28 28 0 0 1 -100 14.5V-14.5A28 28 0 0 1 -72 -42.5Z';
         sv('path', { d: RINK, fill: 'var(--sheet)' }, svg);
+        // everything on the ice stays inside the boards (the goal lines and circles reach into the rounded corners)
+        const clip = `fxr${r.id}`;
+        sv('path', { d: RINK }, sv('clipPath', { id: clip }, sv('defs', {}, svg)));
+        const ice = sv('g', { 'clip-path': `url(#${clip})` }, svg);
         const thin = { fill: 'none', stroke: 'var(--line-red)', 'stroke-width': 0.6 };
         for (const sd of [-1, 1]) {
-          sv('line', { x1: 89 * sd, x2: 89 * sd, y1: -41, y2: 41, ...thin }, svg);
-          sv('path', { d: `M${89 * sd} -4 H${84.5 * sd} V4 H${89 * sd}`, fill: 'var(--line-blue)', 'fill-opacity': 0.3, stroke: 'none' }, svg);
-          sv('line', { x1: 25 * sd, x2: 25 * sd, y1: -42.5, y2: 42.5, stroke: 'var(--line-blue)', 'stroke-width': 2 }, svg);
-          for (const cy of [-22, 22]) sv('circle', { cx: 69 * sd, cy, r: 15, ...thin }, svg);
+          sv('line', { x1: 89 * sd, x2: 89 * sd, y1: -41, y2: 41, ...thin }, ice);
+          sv('path', { d: `M${89 * sd} -4 H${84.5 * sd} V4 H${89 * sd}`, fill: 'var(--line-blue)', 'fill-opacity': 0.3, stroke: 'none' }, ice);
+          sv('line', { x1: 25 * sd, x2: 25 * sd, y1: -42.5, y2: 42.5, stroke: 'var(--line-blue)', 'stroke-width': 2 }, ice);
+          for (const cy of [-22, 22]) sv('circle', { cx: 69 * sd, cy, r: 15, ...thin }, ice);
         }
-        sv('line', { x1: 0, x2: 0, y1: -42.5, y2: 42.5, stroke: 'var(--line-red)', 'stroke-width': 2 }, svg);
-        sv('circle', { cx: 0, cy: 0, r: 15, fill: 'none', stroke: 'var(--line-blue)', 'stroke-width': 0.6 }, svg);
+        sv('line', { x1: 0, x2: 0, y1: -42.5, y2: 42.5, stroke: 'var(--line-red)', 'stroke-width': 2 }, ice);
+        sv('circle', { cx: 0, cy: 0, r: 15, fill: 'none', stroke: 'var(--line-blue)', 'stroke-width': 0.6 }, ice);
         const at = (h, x, y) => [h ? x : -x, h ? -y : y];
-        const dots = sv('g', {}, svg);
+        const dots = sv('g', {}, ice);
         for (const s of [...f.shots].sort((a, b) => a[3] - b[3])) {
           if (s[4] == null || s[7]) continue;  // no spot, or an empty net
           const [x, y] = at(s[1], s[4], s[5]);
@@ -281,10 +299,7 @@ const base = import.meta.env.BASE_URL;
           if (s[3]) { c.style.stroke = C[s[1]]; c.style.strokeWidth = 2; }
         }
         sv('path', { d: RINK, fill: 'none', stroke: 'var(--ink-3)', 'stroke-width': 0.9 }, svg);
-        const key = el('p', 'fx-key');
-        const sw = (a, c) => { const s = el('span', 'fx-sw'); s.style.setProperty('--t', c); s.append(el('i'), a); return s; };
-        key.append(sw(`${r.away} shots`, C[0]), sw(`${r.home} shots`, C[1]), el('span', 'fx-note', 'Bigger dots, better chances. Goals ringed.'));
-        sec2.append(svg, key);
+        sec2.append(svg);
         fx.replaceChildren(sec1, sec2);
       });
     };
@@ -646,9 +661,8 @@ const base = import.meta.env.BASE_URL;
   }
   #home .fx-sec { display: flex; flex-direction: column; gap: 8px; }
   #home .fx-rink { width: 100%; height: auto; display: block; }
-  #home .fx-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 500 12px var(--ui); color: var(--ink-3); margin: 0; }
-  #home .fx-sw { display: inline-flex; align-items: center; gap: 5px; }
-  #home .fx-sw i { width: 8px; height: 8px; border-radius: 50%; background: var(--t); opacity: 0.75; }
+  #home .mini-fx { min-height: 49px; margin-top: auto; }
+  #home .mini-fx + .mini-go { margin-top: 0; }
   #home .fm { display: grid; gap: 6px; padding: 8px 0; }
   #home .fm + .fm { border-top: 1px solid var(--rule); }
   #home .fm-h { display: flex; align-items: baseline; gap: 8px; margin: 0; font: 400 14px var(--ui); color: var(--ink-2); }
