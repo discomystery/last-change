@@ -772,7 +772,8 @@ def _one(gm: Game, i: int, prev: dict | None, prev_team: str | None, scored_befo
         # contradiction, DET at STL, outside notes Nov 10), and never "stood up" beside "the goal stood" (NYR at EDM, Nov 9)
         pool = ["and that one stood up as the winner", "and that goal turned out to be the winner"]
         if ahead_i is not None and 0 < ahead_i < i:
-            pool = ["and that insurance goal turned out to be the winner"]
+            # "insurance" and "winner" for one goal read as a contradiction too (Roy, NYI at COL, outside notes Dec 16)
+            pool = ["and that goal went down as the official game-winner"]
         elif (g["period"], g["sec"]) in stood:
             pool = pool[1:]
         tail.append(gm.pk(pool, "gw", i))

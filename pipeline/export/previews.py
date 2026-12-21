@@ -401,9 +401,9 @@ def _fmt(text: str, **w) -> str:
 # (Sora chose "Context only", 2026-10-16). The ends are about the top and bottom seventh of matchups.
 PP_CHANCES = 0.15
 PEN_TAKES, PEN_DRAWS = 30, 70  # percentiles that count as a reason: takes a lot (fewer is better), draws a lot
-PEN_MORE = ["{Y} take a lot of penalties and {X} draw plenty of them, so their power play should get its chances.",
-            "{Y} take a lot of penalties, so {Xp} power play should get its chances.",
-            "{X} draw a lot of penalties, so their power play should get its chances."]
+PEN_MORE = ["{Y} take a lot of penalties and {X} draw plenty of them, so their power play is likely to get its chances.",
+            "{Y} take a lot of penalties, so {Xp} power play is likely to get its chances.",
+            "{X} draw a lot of penalties, so their power play is likely to get its chances."]
 PEN_FEWER = ["{Y} rarely take penalties and {X} rarely draw them, so their power play may not get many chances.",
              "{Y} rarely take penalties, so {Xp} power play may not get many chances.",
              "{X} rarely draw penalties, so their power play may not get many chances."]
@@ -1363,7 +1363,9 @@ def nhl_lineup(g: dict, rebuilt: bool = False) -> dict | None:
         out["teams"][t] = {"lines": [named(x) for x in lu["lines"]], "pairs": [named(x) for x in lu["pairs"]], "extra_d": named(lu.get("extra_d") or []),
                            "f": f,
                            # everyone it projects to dress, names known or not (stories.expected_lineup)
-                           "ids": sorted({p for x in lu["lines"] + lu["pairs"] for p in x} | set(lu.get("extra_d") or []) | set(lu.get("goalies") or [])), "d": d, "eleven": f == 11 and d == 7}
+                           "ids": sorted({p for x in lu["lines"] + lu["pairs"] for p in x} | set(lu.get("extra_d") or []) | set(lu.get("goalies") or [])), "d": d, "eleven": f == 11 and d == 7,
+                           # its healthy scratches: never "out" in our Out items (stories.expected_lineup)
+                           "scratched": sorted(set(lu.get("scratched") or []))}
     teams_json = {x["abbr"]: x for x in json.loads((SITE_DATA / "teams.json").read_text())} if (SITE_DATA / "teams.json").exists() else {}
     aliases = {t: [x for x in (teams_json.get(t, {}).get(k) for k in ("place", "nick", "name")) if x] for t in teams}
     facts = NP.status_facts(got.get("status"), aliases, people)

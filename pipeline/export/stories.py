@@ -1252,6 +1252,12 @@ def _listed_injured(season: int, day: str, team: str) -> set[int]:
     return out
 
 
+def projected_scratches(nhl: dict | None) -> set[int]:
+    """Players NHL.com's game-day preview lists as healthy scratches: a coach's choice, so never an "Out" item
+    (Kotkaniemi, DeSimone, Fleury: outside notes Dec 17 and 18, five such items in one night)."""
+    return {p for mine in ((nhl or {}).get("teams") or {}).values() for p in mine.get("scratched") or []}
+
+
 def expected_lineup(nhl: dict | None) -> set[int]:
     """Everyone NHL.com's game-day preview (`previews.nhl_lineup`) puts in either club's lineup tonight: its projected
     lines, pairs, extra defensemen and both goalies."""
@@ -1389,7 +1395,7 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
     local date: games are dated locally, so a late start's UTC date would count the game itself."""
     W = Words(places)
     W.game_day = start[:10]
-    facts = preview_facts(away, home, start, W, season, likely, gid, expected_lineup(nhl))
+    facts = preview_facts(away, home, start, W, season, likely, gid, expected_lineup(nhl) | projected_scratches(nhl))
     _, _, N = book()
     sents = []
     # the last meeting(s)
@@ -1445,6 +1451,12 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
             join = ", and " if fa["res"][-1]["win"] == fh["res"][-1]["win"] else ", while "  # a win beside a loss is a contrast
             if wa == wh and a_.endswith(wa) and h_.endswith(wh):  # one "on Tuesday" a sentence
                 sents.append(_cap(f"{a_}{join}{h_[: -len(wh)]}the same night."))
+            elif a_.endswith(")") != h_.endswith(")"):
+                # one club's last game was the meeting already told, so only its record is left: "and the Penguins
+                # (13-18-2)." dangled (TBL at PIT, outside notes Dec 15)
+                full, bare_t, bare_f = (a_, home, fh) if h_.endswith(")") else (h_, away, fa)
+                sents.append(_cap(f"{full}."))
+                sents.append(f"{_cap(W.the(bare_t))} are {bare_f['record']}.")
             elif not a_.endswith(")") or not h_.endswith(")"):
                 sents.append(_cap(f"{a_}{join}{h_}."))
             else:
@@ -2782,7 +2794,7 @@ TEAM_SUBJECT = re.compile(r"^(The (?:[A-Z][\w.’]+ ){1,2})(are|have|were|had|is
 # next sentence keeps his name (PIT at FLA, outside notes Dec 10: "He has won seven straight starts" read as Šilovs)
 UP = "[" + "".join(sorted({c for c in map(chr, range(65, 0x250)) if c.isupper()})) + "]"
 PERSON_SUBJECT = re.compile(rf"^((?:{UP}[\w’'.\-]+ )+({UP}[\w’'.\-]+))(?: \(#\d+\))?(?:,| (?!and\b|or\b|with\b)[a-z])")
-OTHER_SUBJECT = re.compile(rf"(?:,|\b) ?(?:and|while|but|with) (?:{UP}[\w’'.\-]+ {UP}|the {UP})")
+OTHER_SUBJECT = re.compile(rf"(?:,|\b) ?(?:and|while|but|with) (?:{UP}[\w’'.\-]+ (?:{UP}|[a-z])|the {UP})")
 
 
 def one_subject(text: str) -> str:
@@ -2864,6 +2876,10 @@ def behind_in_third(goals: list, side, team: str) -> bool:
     return False
 
 
+def _relief(g: dict) -> str:
+    return "" if g.get("started") else " in relief"
+
+
 def _goalie_lines(r: dict, winner: str, loser: str, W, name, said: set, head: str, pk=None, season: int | None = None) -> list[str]:
     """Both starters' nights in one sentence, in every story (Sora's review of 2025-26 against NHL.com and AP,
     2026-10-17: the goalies were the most-missed fact, 530 games). The winner's goalie "made 30 saves"; a shutout
@@ -2872,6 +2888,13 @@ def _goalie_lines(r: dict, winner: str, loser: str, W, name, said: set, head: st
     paragraph already named (pulled, or "the difference") is left out, so nothing is told twice. A winner's goalie who
     allowed 2+ goals within his first 10 shots and then stopped 15+ "settled in after a shaky start" (Blackwood, 2026-10-16)."""
     gl = {x["team"]: x for x in r.get("goalies", []) if x.get("started")}
+    # the goalie who played most of it is the one told: a starter who left hurt after eight shots read as the Kings'
+    # goalie of record (Kuemper, LAK at PIT; Askarov "needed only 1 saves", SJS at VAN; outside notes Dec 17 and 19)
+    # A starter pulled after three or more goals keeps the line: his night is the story (Annunen, six on 20, MIN 7-3 NSH).
+    for x in r.get("goalies", []):
+        if x["team"] in gl and not x.get("started") and _secs(x.get("toi")) > _secs(gl[x["team"]].get("toi")) \
+                and (gl[x["team"]].get("ga") or 0) < 3:
+            gl[x["team"]] = x
     # a starter the first paragraph named only because someone filled in for him for a few minutes still gets his
     # night told (Saros, PIT at NSH, outside notes Nov 21: Annunen's 2:07 knocked him out of this sentence)
     back = {x["team"] for x in r.get("goalies", []) if not x.get("started") and ((x.get("came_in") or {}).get("back") or (x.get("came_in") or {}).get("how") == "mid")}
@@ -2901,9 +2924,9 @@ def _goalie_lines(r: dict, winner: str, loser: str, W, name, said: set, head: st
             parts.append(pk([f"{g_} settled in after a shaky start for {W.the(winner)}: he gave up {num(n_)} goals on the first {num(at_)} shots, then stopped the last {after_}",
                              f"{g_} shook off a shaky start for {W.the(winner)}, allowing {num(n_)} goals on the first {num(at_)} shots and none on the last {after_}"], "settled"))
         elif wg.get("shots", 0) <= QUIET_SHOTS and (wg.get("ga") or 0) <= 1:  # 14 shots: "made 14 saves" said nothing (voice loop)
-            parts.append(f"{nm(wg)} needed only {saves} saves for {W.the(winner)}")
+            parts.append(f"{nm(wg)} needed only {saves} save{'s' if saves != 1 else ''}{_relief(wg)} for {W.the(winner)}")
         else:
-            parts.append(f"{nm(wg, (wg.get('gsax') or 0) >= REDEEM_GSAX or saves >= 30)} made {saves} saves for {W.the(winner)}")
+            parts.append(f"{nm(wg, (wg.get('gsax') or 0) >= REDEEM_GSAX or saves >= 30)} made {saves} save{'s' if saves != 1 else ''}{_relief(wg)} for {W.the(winner)}")
     if lg and lg.get("id") not in said and (lg.get("shots") or 0) > 0:
         saves, ga, gsax, shots = lg.get("saves") or 0, lg.get("ga") or 0, lg.get("gsax") or 0, lg.get("shots") or 0
         for_ = f" for {W.the(loser)}" if not parts else ""
@@ -2922,7 +2945,7 @@ def _goalie_lines(r: dict, winner: str, loser: str, W, name, said: set, head: st
             parts.append(f"{nm(lg, True)} kept {W.the(loser)} in it, stopping {saves} of {shots}")
         else:
             # "and Nedeljkovic stopped 24 of 27 at the other end": the two goalies read as one exchange (voice loop, round two)
-            parts.append(f"{nm(lg, gsax >= REDEEM_GSAX)} stopped {saves} of {shots}{for_ or ' at the other end'}")
+            parts.append(f"{nm(lg, gsax >= REDEEM_GSAX)} stopped {saves} of {shots}{_relief(lg)}{for_ or ' at the other end'}")
     if not parts:
         return []
     if len(parts) == 2:
@@ -3639,12 +3662,13 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
             star = max(hat, key=lambda x: len(x[1]))[0] if hat else next((g["p1"] for g in goals if g["period"] > 3), None) if end == "OT" else None
             hats = [h[0] for h in hat if h[0] != top["id"] and N.get(h[0])]
             if len(hat) >= 2 and len(hats) >= 2:  # "with Bennett’s and Verhaeghe’s hat tricks in the game"
-                parts.append(f"with {_and([name(h) + '’s' for h in hats])} hat tricks in the game")
+                parts.append(f"on a night {_and([name(h) for h in hats])} had hat tricks")
             elif star and star != top["id"] and N.get(star):
-                parts.append(f"with {name(star)}’s {'hat trick' if hat else 'overtime winner'} in the game")
+                # "with Peterka's overtime winner in the game" was clumsy (outside notes Dec 15 and 18)
+                parts.append(f"on a night {name(star)} {'had a hat trick' if hat else 'scored the overtime winner'}")
             tail = f", even {' and '.join(parts)}" if parts else ""
             s2.append(pk([f"By our Swing measure, {tn} had the best night of anyone{tail}.",
-                          f"Nobody on the ice had a bigger night than {tn}{tail}, by our Swing measure."], "swing"))
+                          f"Nobody on the ice had a bigger night than {tn}{tail}, by our Swing measure."][:1 if len(parts) > 1 else 2], "swing"))
     for sp in r.get("surprises", []):
         if sp.get("kind") == "lineup" and "different line" in sp.get("head", ""):
             body = sp.get("body", "")
@@ -3735,7 +3759,8 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         hist = mine_["pts"].to_list()
         n, gn = run_of(hist), run_of(mine_["g"].to_list())
         if (n >= 5 or gn >= GOAL_RUN) and not (pr["player_id"] in streak_inline and n <= gn):
-            items.append({"tag": "Streak", "text": f"{N[pr['player_id']]} has {streak_text(gn, n, len(hist))}.", "score": 50 + n + gn / 2})
+            items.append({"tag": "Streak", "text": f"{N[pr['player_id']]} has {streak_text(gn, n, len(hist))}.", "score": 50 + n + gn / 2,
+                          "pid": pr["player_id"], "run": (pr["team"], streak_text(gn, n, len(hist)))})
         if pr["g"] > 0 and pr["player_id"] not in told_first and pg.filter((pl.col("player_id") == pr["player_id"]) & (pl.col("game_id") != gid))["g"].sum() > 0:
             ended = _drought_over(P, pr["player_id"], gid, r["date"], season)
             if ended:
@@ -3788,8 +3813,10 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
                 f"{_cap(num(h))} of the preview’s {num(n)} calls held." if h else ("Neither of the preview’s calls held." if n == 2 else f"None of the preview’s {num(n)} calls held."))
         items.append({"tag": "The preview", "text": text, "score": 20})
     items = _merge_openers(items, home, winner, loser, W)
+    items = _merge_runs(items, N)
     items.sort(key=lambda i: -i["score"])
     picked, per = [], {}
+    streak_names: set[str] = set()
     runs_told: set[str] = set(run_told)  # one run (streak, slump, snapped, start, last ten) per team; the lead's counts
     for i in items:
         if per.get(i["tag"], 0) >= (1 if i["tag"] in ("Finally", "Drought over") else MAX_PER_TAG) or len(picked) >= MAX_ITEMS:
@@ -3802,6 +3829,15 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
             if team in runs_told:
                 continue
             runs_told.add(team)
+        if i["tag"] == "Against them" and any(i["text"].startswith(nm + " ") for nm in streak_names):
+            continue  # his streak overall is already told
+        if i.get("run"):  # ... and it wins over a streak against tonight's opponent picked before it
+            mine = [N[p] for p in i.get("pids") or [i["pid"]] if N.get(p)]
+            streak_names.update(mine)
+            drop = [x for x in picked if x["tag"] == "Against them" and any(x["text"].startswith(nm + " ") for nm in mine)]
+            for x in drop:
+                picked.remove(x)
+                per["Against them"] -= 1
         per[i["tag"]] = per.get(i["tag"], 0) + 1
         picked.append({"tag": i["tag"], "text": i["text"]})
     # each team's record after the game closes the story, as wire recaps do, unless an item already says it
@@ -3866,6 +3902,33 @@ def _merge_openers(items: list[dict], home: str, winner: str, loser: str, W: "Wo
                        f"{T} lost their home opener, and {W.the(t)} have now beaten them {num(h)} straight times{back}.")
         return [i for i in items if i is not ho]
     return items
+
+
+def _merge_runs(items: list[dict], N: dict) -> list[dict]:
+    """Teammates on the same point streak share one item ("Macklin Celebrini and Ivar Stenberg each have a point in
+    twelve straight games"). When the items are picked, a player's streak against tonight's opponent gives way to his
+    streak overall: Celebrini's twelve straight was crowded out (SJS at VAN, outside notes Dec 14 and 19)."""
+    groups: dict = {}
+    for i in items:
+        if i.get("run"):
+            groups.setdefault(i["run"], []).append(i)
+    out, done = [], set()
+    for i in items:
+        k = i.get("run")
+        if not k:
+            out.append(i)
+            continue
+        if k in done:
+            continue
+        done.add(k)
+        g = groups[k]
+        if len(g) == 1:
+            out.append(i)
+            continue
+        names = " and ".join(N[x["pid"]] for x in g) if len(g) == 2 else ", ".join(N[x["pid"]] for x in g[:-1]) + " and " + N[g[-1]["pid"]]
+        out.append({**i, "text": f"{names} each have {k[1]}.", "score": max(x["score"] for x in g) + 1,
+                    "pids": [x["pid"] for x in g]})
+    return out
 
 
 RUN_TAGS = {"Streak", "Snapped", "Slump", "Start", "Last ten", "Home run", "Road run"}
