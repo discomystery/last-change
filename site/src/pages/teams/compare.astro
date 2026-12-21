@@ -359,10 +359,12 @@ const boot = { base, teams: list, colors: matchupTable() };
     };
     const say = (t: any, m: 'blend' | 'season', who: string) => {
       const e = t?.[m];
-      if (!e) return `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> nothing to show yet${m === 'season' ? ' this season' : ''}</span></p>`;
-      return e.rawSay
-        ? `<p class="fpc-line m-${m}"><span class="a-adj"><b>${esc(who)}:</b> ${esc(e.say)}</span><em class="a-adj">${ordinal(e.rank)} of 32</em><span class="a-raw"><b>${esc(who)}:</b> ${esc(e.rawSay)}</span><em class="a-raw">${ordinal(e.rawRank)} of 32</em></p>`
-        : `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> ${esc(e.say)}</span><em>${ordinal(e.rank)} of 32</em></p>`;
+      // Blends are for rankings, never figures: the words are this season's, the rank follows the Seasons setting.
+      const f = t?.season, pre = m === 'blend' ? 'this season, ' : '';
+      if (!e || !f) return `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> nothing to show yet this season</span></p>`;
+      return e.rawSay && f.rawSay
+        ? `<p class="fpc-line m-${m}"><span class="a-adj"><b>${esc(who)}:</b> ${pre}${esc(f.say)}</span><em class="a-adj">${ordinal(e.rank)} of 32</em><span class="a-raw"><b>${esc(who)}:</b> ${pre}${esc(f.rawSay)}</span><em class="a-raw">${ordinal(e.rawRank)} of 32</em></p>`
+        : `<p class="fpc-line m-${m}"><span><b>${esc(who)}:</b> ${pre}${esc(f.say)}</span><em>${ordinal(e.rank)} of 32</em></p>`;
     };
     const card = (g: string) => `<div class="card fpr-grp"><h3>${g}</h3>${(D.traits as any[]).filter((t) => t.group === g).map((info) => {
       const ta = T(a).traits[info.key], tb = T(b).traits[info.key];

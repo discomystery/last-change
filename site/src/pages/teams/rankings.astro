@@ -18,6 +18,7 @@ import goalieData from '../../../public/data/goalies.json';
 import howData from '../../../public/data/goal_sources.json';
 import { fpInfo, fpGroups, ordinal, goalieTraitInfo, rawWords, scoreTraits } from '../../lib/traits';
 import { adjKind } from '../../lib/adjust';
+import { rateOf, RATE_ALONE } from '../../lib/goalieRate';
 import { clock, compared } from '../../lib/format';
 import '../../styles/blocks.css';
 
@@ -58,8 +59,11 @@ type Cell = { r: number; p: number; n: string; t: string };
 const cellData = Object.fromEntries(teams.map((tm) => [tm.abbr, Object.fromEntries(gTraits.flatMap((t) => {
   const d = fp[tm.abbr]?.dims[t.key];
   if (!d) return [];
-  const one = (m: Mode): Cell => ({ r: d[m].rank, p: d[m].pct, n: numFmt[t.key][0](d[m].raw === undefined && !scoreTraits.has(t.key) ? d[m].v : d[m].index), t: `${tm.name}: ${t.say(d[m].raw === undefined && !scoreTraits.has(t.key) ? d[m].v : d[m].index)}, ${ordinal(d[m].rank)} of 32` });
-  const raw = (m: Mode): Cell => ({ r: d[m].raw_rank!, p: rawPct(d[m].raw_rank!), n: f1(d[m].raw!), t: `${tm.name}: ${d[m].raw!.toFixed(1)} ${rawWords[t.key]}, ${ordinal(d[m].raw_rank!)} of 32` });
+  // Figures are always this season's; Blended only changes the rank and the shading (blends are for rankings, never figures).
+  const x = d.season, fig = d.season.raw === undefined && !scoreTraits.has(t.key) ? x.v : x.index;
+  const when = (m: Mode) => (m === 'blend' ? ` this season, ${ordinal(d[m].rank)} of 32 counting last season too` : `, ${ordinal(d[m].rank)} of 32`);
+  const one = (m: Mode): Cell => ({ r: d[m].rank, p: d[m].pct, n: numFmt[t.key][0](fig), t: `${tm.name}: ${t.say(fig)}${when(m)}` });
+  const raw = (m: Mode): Cell => ({ r: d[m].raw_rank!, p: rawPct(d[m].raw_rank!), n: f1(x.raw!), t: `${tm.name}: ${x.raw!.toFixed(1)} ${rawWords[t.key]}${m === 'blend' ? ` this season, ${ordinal(d[m].raw_rank!)} of 32 counting last season too` : `, ${ordinal(d[m].raw_rank!)} of 32`}` });
   return [[t.key, d.blend.raw === undefined ? { b: one('blend'), s: one('season') } : { b: one('blend'), s: one('season'), br: raw('blend'), sr: raw('season') }]];
 }))]));
 const rawUnit: Record<string, string> = { physical: 'hits per 60 as recorded', forecheck: 'plays per 60 as recorded', volume: 'attempts per 60 as recorded', suppression: 'allowed per 60 as recorded', pace: 'shots per 60 as recorded' };
@@ -88,7 +92,7 @@ type Goalie = { id: number; name: string; team: string } & Record<Mode, GMode>;
 const goalies: Goalie[] = Object.entries(goalieData.teams as Record<string, Omit<Goalie, 'team'>[]>).flatMap(([team, gs]) => gs.map((g) => ({ ...g, team })));
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const gSay: Record<string, (g: GMode) => string> = {
-  gsax: (g) => `${sgn(g.gsax)} goals saved above expected in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
+  gsax: (g) => `${sgn(g.gsax)} GSAx in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
   busy: (g) => `${g.sa60} shots faced per 60`,
   danger: (g) => (g.danger ? `the average shot he faces has a ${(100 * g.danger).toFixed(1)}% chance of going in` : '–'),
@@ -102,8 +106,9 @@ const gValue: Record<string, (g: GMode) => number> = {
 const goalieRows = (key: string) => {
   const order: Record<Mode, Map<number, number>> = { blend: new Map(), season: new Map() };
   for (const m of modes) {
-    const rated = goalies.filter((g) => g[m].pct[key] !== null && g[m].pct[key] !== undefined);
-    rated.sort((a, b) => b[m].pct[key]! - a[m].pct[key]! || gValue[key](b[m]) - gValue[key](a[m]));
+    const at = (g: Goalie) => rateOf(g, m) as GMode;
+    const rated = goalies.filter((g) => at(g).pct[key] !== null && at(g).pct[key] !== undefined);
+    rated.sort((a, b) => at(b).pct[key]! - at(a).pct[key]! || gValue[key](at(b)) - gValue[key](at(a)));
     rated.forEach((g, i) => order[m].set(g.id, i + 1));
   }
   return goalies.filter((g) => order.blend.has(g.id) || order.season.has(g.id)).map((g) => ({ g, ob: order.blend.get(g.id), os: order.season.get(g.id) }));
@@ -133,7 +138,8 @@ const lgSrc = howData.league_sources as Record<string, number>;
 const srcInfo: [string, string][] = ['other', 'pp', 'rebound', 'turnover', 'faceoff', 'en', 'sh', 'ea'].map((k) => [k, srcPhrase[k]]);
 const sides: [string, string][] = [['for', 'goals scored'], ['against', 'goals allowed']];
 const srcRows = (side: 'for' | 'against', key: string) => {
-  const rows = teams.map((t) => ({ t, x: Object.fromEntries(modes.map((m) => [m, how[t.abbr]?.sources?.[m]?.[side]])) as Record<Mode, SrcSide | undefined> }));
+  // This season only under both settings: goal mixes are mostly luck, so last season adds nothing worth a blended figure.
+  const rows = teams.map((t) => ({ t, x: Object.fromEntries(modes.map((m) => [m, how[t.abbr]?.sources?.season?.[side]])) as Record<Mode, SrcSide | undefined> }));
   // Each season mode gets its own scale, from just below the lowest figure to just above the highest, so 32 teams do not bunch up.
   const scale = Object.fromEntries(modes.map((m) => {
     const vals = [lgSrc[key], ...rows.flatMap((r) => { const s = r.x[m]?.sources[key]; return s && s.share !== null ? [s.share, s.band[0] ?? s.share, s.band[1] ?? s.share] : []; })];
@@ -157,7 +163,7 @@ const _ = ordinal;
 
   <Section id="style" title="Playing styles" placeholder={false} takeaway="Every team on one scale at a time, from one end of the trait to the other.">
     <Fragment slot="explain">
-      <p class="note m-blend">Through {asOf}: {gamesRange[0]}–{gamesRange[1]} games a team this season, blended with last season. Traits that take longer to settle lean more on last season.</p>
+      <p class="note m-blend">Through {asOf}: the numbers are from this season’s {gamesRange[0]}–{gamesRange[1]} games a team. The order and dots also count last season, more so for traits that take longer to settle.</p>
       <p class="note m-season">Through {asOf}, from this season’s {gamesRange[0]}–{gamesRange[1]} games a team only. Expect big swings this early; the likely ranges show how big.</p>
     </Fragment>
     <div class="pick"><span>Rank teams by</span>
@@ -187,7 +193,7 @@ const _ = ordinal;
                 <TeamLink abbr={tm.abbr} class="rname"><span class="full">{tm.name}</span><span class="ab">{tm.abbr}</span></TeamLink>
                 <div class="lanes"><div class="lane"><span class="whisk"></span><span class="dot"></span></div></div>
                 <span class="say">
-                  {modes.map((m) => <span class={`m-${m}`}>{raw ? <><span class="a-adj">{t.say(d[m].index)}</span><span class="a-raw">{d[m].raw!.toFixed(1)} {rawWords[t.key]}</span></> : t.say(scoreTraits.has(t.key) ? d[m].index : d[m].v)}</span>)}
+                  {modes.map((m) => <span class={`m-${m}`}>{raw ? <><span class="a-adj">{t.say(d.season.index)}{m === 'blend' && ' this season'}</span><span class="a-raw">{d.season.raw!.toFixed(1)} {rawWords[t.key]}{m === 'blend' && ' this season'}</span></> : t.say(scoreTraits.has(t.key) ? d.season.index : d.season.v) + (m === 'blend' ? ' this season' : '')}</span>)}
                 </span>
               </li>
             );
@@ -293,7 +299,7 @@ const _ = ordinal;
 
   <Section id="goalies" title="Goalies" placeholder={false} takeaway="Who is stopping more than he should, and what each team asks their goalie to face.">
     <Fragment slot="explain">
-      <p class="note m-blend">Goalies with at least {goalieData.min_starts.blend} starts over this season and last ({ratedCount('blend')} of them).</p>
+      <p class="note m-blend">Goalies with at least {goalieData.min_starts.blend} starts over this season and last ({ratedCount('blend')} of them). The numbers are this season’s alone; the order and dots also count last season until a goalie has {RATE_ALONE} starts this season.</p>
       <p class="note m-season">Goalies with at least {goalieData.min_starts.season} starts this season ({ratedCount('season')} of them).</p>
     </Fragment>
     {modes.map((m) => {
@@ -302,7 +308,8 @@ const _ = ordinal;
         <div class={`card quad-card gmode m-${m}`}>
           <p class="chart-title"><span class="term" tabindex="0" data-tip={`Higher means the goalie is stopping more than expected. Further right means his team gives up more in front of him. Every goalie with at least ${(goalieData.min_starts as Record<Mode, number>)[m]} ${m === 'blend' ? 'starts over this season and last' : 'starts this season'}; point at a dot to see who it is.`}>Every goalie: helping, or hung out to dry?</span></p>
           <p class="note q-note">{q.n} goalies. The one stopping the most and the one stopping the least are named; point at any dot to see who it is.</p>
-          <div class="quad-box"><Quadrant league={q.league} highlights={q.highlights} xDomain={q.xDomain} yDomain={q.yDomain} xMid={q.xMid} /></div>
+          {m === 'blend' && <p class="chart-sub">Where each goalie sits over this season and last</p>}
+          <div class="quad-box"><Quadrant league={q.league} highlights={q.highlights} xDomain={q.xDomain} yDomain={q.yDomain} xMid={q.xMid} plain={m === 'blend'} /></div>
         </div>
       );
     })}
@@ -315,11 +322,11 @@ const _ = ordinal;
         <div class="rank-ends"><span></span><span></span><div class="ends"><span>{t.lo}</span><span>{t.hi}</span></div></div>
         <ol class="ranks">
           {goalieRows(t.key).map(({ g, ob, os }) => (
-            <li data-t={g.team} class:list={{ nob: !ob, nos: !os }} style={`--ob:${ob ?? 999};--os:${os ?? 999};--b:${g.blend.pct[t.key] ?? 50};--blo:${g.blend.pct[t.key] ?? 50};--bhi:${g.blend.pct[t.key] ?? 50};--c:${g.season.pct[t.key] ?? 50};--clo:${g.season.pct[t.key] ?? 50};--chi:${g.season.pct[t.key] ?? 50}`}>
+            <li data-t={g.team} class:list={{ nob: !ob, nos: !os }} style={`--ob:${ob ?? 999};--os:${os ?? 999};--b:${rateOf(g, 'blend').pct[t.key] ?? 50};--blo:${rateOf(g, 'blend').pct[t.key] ?? 50};--bhi:${rateOf(g, 'blend').pct[t.key] ?? 50};--c:${g.season.pct[t.key] ?? 50};--clo:${g.season.pct[t.key] ?? 50};--chi:${g.season.pct[t.key] ?? 50}`}>
               <span class="rk"><span class="m-blend">{ob}</span><span class="m-season">{os}</span></span>
               <span class="rname gwho"><PLink id={g.id} name={g.name} /> <TeamLink abbr={g.team} class="gteam">{g.team}</TeamLink></span>
               <div class="lanes"><div class="lane"><span class="whisk"></span><span class="dot"></span></div></div>
-              <span class="say">{modes.map((m) => <span class={`m-${m}`}>{gSay[t.key](g[m])}</span>)}</span>
+              <span class="say">{modes.map((m) => <span class={`m-${m}`}>{g.season.starts ? <>{gSay[t.key](g.season)}{m === 'blend' ? ' this season' : ''}</> : 'no starts this season yet'}</span>)}</span>
             </li>
           ))}
         </ol>
@@ -330,7 +337,7 @@ const _ = ordinal;
   <Section id="sources" title="Goal sources" placeholder={false} takeaway="Where every team’s goals come from, against what luck alone would hand a league-average team.">
     <Fragment slot="explain">
       <p class="note">Most of these differences are luck: a team’s goal mix barely carries over from one half of a season to the other. Only the power play and everyday even-strength play show real habits. The hatched band is where 80% of league-average teams with the same number of goals would land; a dot outside it is more than luck would usually explain.</p>
-      <p class="note">League average: {srcInfo.map(([k, w]) => `${w} ${lgSrc[k]}%`).join(', ')}. “Blended” pools both seasons; the luck range is wider for teams with fewer goals.</p>
+      <p class="note">League average: {srcInfo.map(([k, w]) => `${w} ${lgSrc[k]}%`).join(', ')}. These are this season’s goals under both settings; the luck range is wider for teams with fewer goals.</p>
     </Fragment>
     <div class="pick"><span>Rank teams by share of</span>
       <select id="side-pick" aria-label="Goals scored or allowed">{sides.map(([v, w]) => <option value={v}>{w}</option>)}</select>

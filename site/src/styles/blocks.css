@@ -110,6 +110,9 @@
   .gname { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font: 700 22px/1.1 var(--display); margin-bottom: 14px; }
   .gbig { font: 400 14px var(--ui); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
   .gbig strong { font: 700 38px/1 var(--display); }
+  .gname .gseason { font-weight: 600; color: var(--ink-2); }
+  .glean { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -4px 0 10px; }
+  .chart-sub { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -6px 0 10px; }
   /* Goalie card: name and headline number on the left, his photo standing on the first row's line at the right. */
   .ghead { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
   .ghead-text { min-width: 0; }

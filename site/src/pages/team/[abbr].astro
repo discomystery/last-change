@@ -53,6 +53,7 @@ import ShareGoalies from '../../components/ShareGoalies.astro';
 import ShareButton from '../../components/ShareButton.astro';
 import { trendFor } from '../../lib/trend';
 import BehindRecord from '../../components/BehindRecord.astro';
+import { RATE_ALONE, rateOf, leans } from '../../lib/goalieRate';
 import { behind as behindData, behindFor, pp3 } from '../../lib/behind';
 
 export function getStaticPaths() {
@@ -115,7 +116,7 @@ const xMid = [...gx].sort((a, b) => a - b)[Math.floor(gx.length / 2)];
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0/, ''));
 const gSay: Record<string, (g: GMode) => string> = {
-  gsax: (g) => `${sgn(g.gsax)} goals saved above expected in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
+  gsax: (g) => `${sgn(g.gsax)} GSAx in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
   busy: (g) => `${g.sa60} shots faced per 60`,
   danger: (g) => (g.danger ? `the average shot he faces has a ${(100 * g.danger).toFixed(1)}% chance of going in` : '–'),
@@ -219,7 +220,7 @@ const coachSince = coach && (team as any).coach_since
 
   <Section id="style" title="Playing style" placeholder={false} share="team" takeaway={`How ${team.place} plays, trait by trait, against the rest of the league.`}>
     <Fragment slot="explain">
-      <p class="note m-blend">Real numbers through {asOf}: {mine.games} games this season, blended with last season. Traits that take longer to settle lean more on last season.</p>
+      <p class="note m-blend">Real numbers through {asOf}, from this season’s {mine.games} games. The dots and ranks blend in last season, leaning on it more for traits that take longer to settle.</p>
       <p class="note m-season">Real numbers through {asOf}, from this season’s {mine.games} games only. Expect these to swing a lot this early, which is why the likely ranges are so wide.</p>
       <p class="note">Shot volume, shots against and pace are weighted for the score and home ice, and forecheck pressure and physicality for each arena’s scorer, so all five are shown as scores; switch “Adjusted stats” to Recorded in the settings to see the numbers as recorded. <a href={`${base}methods/`}>How the arena adjustment works</a>.</p>
     </Fragment>
@@ -235,11 +236,14 @@ const coachSince = coach && (team as any).coach_since
               <div class="lanes"><div class="lane" style={`--b:${c.blend.pct};--blo:${c.blend.lo};--bhi:${c.blend.hi};--c:${c.season.pct};--clo:${c.season.lo};--chi:${c.season.hi}`}><span class="whisk"></span><span class="dot"></span></div></div>
               {(['blend', 'season'] as const).map((mode) => (
                 <p class={`fpc-line m-${mode}`}>
-                  {c[mode].raw === undefined
-                    ? <><span>{c.say(scoreTraits.has(c.key) ? c[mode].index : c[mode].v)}</span><em>{ordinal(c[mode].rank)} of 32</em></>
+                  {/* Figures are always this season's; under Blended only the rank and the dot count last season too. */}
+                  {c.season.v === null || c.season.v === undefined || (c.season.raw !== undefined && c.season.index === null)
+                    ? <span>nothing to show yet this season</span>
+                    : c.season.raw === undefined
+                    ? <><span>{c.say(scoreTraits.has(c.key) ? c.season.index : c.season.v)}{mode === 'blend' ? ' this season' : ''}</span><em>{ordinal(c[mode].rank)} of 32</em></>
                     : <>
-                        <span class="a-adj">{c.say(c[mode].index)}</span><em class="a-adj">{ordinal(c[mode].rank)} of 32</em>
-                        <span class="a-raw">{c[mode].raw!.toFixed(1)} {rawWords[c.key]}</span><em class="a-raw">{ordinal(c[mode].raw_rank!)} of 32</em>
+                        <span class="a-adj">{c.say(c.season.index)}{mode === 'blend' ? ' this season' : ''}</span><em class="a-adj">{ordinal(c[mode].rank)} of 32</em>
+                        <span class="a-raw">{c.season.raw!.toFixed(1)} {rawWords[c.key]}{mode === 'blend' ? ' this season' : ''}</span><em class="a-raw">{ordinal(c[mode].raw_rank!)} of 32</em>
                       </>}
                 </p>
               ))}
@@ -411,7 +415,7 @@ const coachSince = coach && (team as any).coach_since
           </div>
           <div class="card">
             <h3 class="st-h">Penalty kill</h3>
-            <p class="n m-blend">Kills allow {mine.dims.pk.blend.v.toFixed(1)} expected goals per 60, {ordinal(mine.dims.pk.blend.rank)} of 32 (blended with last season).</p>
+            <p class="n m-blend">Kills allow {mine.dims.pk.season.v.toFixed(1)} expected goals per 60 this season, {ordinal(mine.dims.pk.blend.rank)} of 32 counting last season too.</p>
             <p class="n m-season">Kills allow {mine.dims.pk.season.v.toFixed(1)} expected goals per 60, {ordinal(mine.dims.pk.season.rank)} of 32 this season.</p>
             <PkRoles roles={(sp as any).pk_roles} />
           </div>
@@ -422,7 +426,7 @@ const coachSince = coach && (team as any).coach_since
 
   <Section id="goalies" title="Goalies" placeholder={false} takeaway="Is he stopping more than he should, and what is his team asking him to face?">
     <Fragment slot="explain">
-      {goalies.length > 0 && <p class="note">Expected-goal models can’t see passes before a shot, so a goalie whose team gives up a lot of cross-ice passes will look worse here than he really is. Ratings compare him with goalies who have at least {goalieData.min_starts.blend} starts over two seasons, or {goalieData.min_starts.season} this season.</p>}
+      {goalies.length > 0 && <p class="note">Expected-goal models can’t see passes before a shot, so a goalie whose team gives up a lot of cross-ice passes will look worse here than he really is. Every number on the goalie cards is this season’s alone. Rankings compare him with goalies who have at least {goalieData.min_starts.season} starts this season; under Blended they also count last season (against goalies with {goalieData.min_starts.blend} starts over two seasons) until he has {RATE_ALONE} starts, since a few weeks of goaltending can swing a long way.</p>}
     </Fragment>
     {goalies.length > 0 && (
       <>
@@ -433,31 +437,35 @@ const coachSince = coach && (team as any).coach_since
         </div>
         {goalies.map((g, gi) => (
           <div data-g={g.id} hidden={gi !== 0}>
-            {gModes.map(([mode, words]) => {
-              const x = g[mode];
-              const few = x.pct.gsax === null;
+            {gModes.map(([mode]) => {
+              // Figures are this season's; under Blended the rankings count last season until RATE_ALONE starts.
+              const x = g.season;
+              const r = rateOf(g, mode);
+              const few = r.pct.gsax === null;
               return (
                 <div class={`gmode m-${mode}`}>
                   <div class="g2">
                     <div class="card gcard">
                       <div class="ghead">
                         <div class="ghead-text">
-                          <p class="gname"><PLink id={g.id} name={g.name} /><span class="n">{x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots faced, {words}</span></p>
-                          <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={x.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots: ${compared(x.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                          <p class="gname"><PLink id={g.id} name={g.name} /><span class="n"><b class="gseason">This season:</b> {x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots faced</span></p>
+                          <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots${leans(g, mode) ? ', ranked over this season and last' : ''}: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                          {leans(g, mode) && !few && <p class="glean">Dots rank him on this season and last until he has {RATE_ALONE} starts. The numbers are this season’s alone.</p>}
                         </div>
                         <Portrait id={g.id} size={96} class="g-photo" />
                       </div>
                       <dl class="gkv">
                         {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger save %</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
-                        <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60} {!few && <Marker pct={x.pct.busy!} tip={`${compared(x.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
-                        <div><dt><span class="term" tabindex="0" data-tip="Dangerous chances the team gives up in front of him within seconds of losing the puck, per 60 minutes. A stand-in for chances he faces alone; public data cannot see where defenders are.">Defensive breakdowns per 60</span></dt><dd>{x.bd60} {!few && <Marker pct={x.pct.breakdowns!} tip={`${x.pct.breakdowns! > 55 ? `His team breaks down in front of him more often than ${x.pct.breakdowns}% of goalies’ teams do` : x.pct.breakdowns! < 45 ? `His team breaks down in front of him less often than ${100 - x.pct.breakdowns!}% of goalies’ teams do` : 'His team breaks down in front of him about as often as most'}.`} />}</dd></div>
-                        <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={x.pct.steady!} tip={`${compared(x.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
+                        <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60} {!few && <Marker pct={r.pct.busy!} tip={`${compared(r.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
+                        <div><dt><span class="term" tabindex="0" data-tip="Dangerous chances the team gives up in front of him within seconds of losing the puck, per 60 minutes. A stand-in for chances he faces alone; public data cannot see where defenders are.">Defensive breakdowns per 60</span></dt><dd>{x.bd60} {!few && <Marker pct={r.pct.breakdowns!} tip={`${r.pct.breakdowns! > 55 ? `His team breaks down in front of him more often than ${r.pct.breakdowns}% of goalies’ teams do` : r.pct.breakdowns! < 45 ? `His team breaks down in front of him less often than ${100 - r.pct.breakdowns!}% of goalies’ teams do` : 'His team breaks down in front of him about as often as most'}.`} />}</dd></div>
+                        <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={r.pct.steady!} tip={`${compared(r.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
                       </dl>
                       <div class="gh"><p class="mini-h">Night to night: rough, about expected and strong starts</p><Histogram wide team="one" bins={x.bins.map((n, k) => ({ lo: k - 3, n }))} name={g.name} /></div>
                     </div>
                     <div class="card gmid">
                       <p class="chart-title"><span class="term" tabindex="0" data-tip="Higher means the goalie is stopping more than expected. Further right means his team gives up more in front of him. Gray dots are every goalie with at least ten starts over this season and last; point at one to see who it is. Outlined dots have fewer than ten starts.">Helping, or hung out to dry?</span></p>
-                      <Quadrant tall league={lg} xDomain={xDom} yDomain={[-yMax, yMax]} xMid={xMid} highlights={goalies.filter((o) => o.blend.xga60 !== null && o.blend.gsax60 !== null).map((o) => ({ team: 'one', name: o.name, probable: o.blend.starts >= goalieData.min_starts.blend, x: o.blend.xga60!, y: o.blend.gsax60! }))} />
+                      <p class="chart-sub">Where each goalie sits over this season and last</p>
+                      <Quadrant tall plain league={lg} xDomain={xDom} yDomain={[-yMax, yMax]} xMid={xMid} highlights={goalies.filter((o) => o.blend.xga60 !== null && o.blend.gsax60 !== null).map((o) => ({ team: 'one', name: o.name, probable: o.blend.starts >= goalieData.min_starts.blend, x: o.blend.xga60!, y: o.blend.gsax60! }))} />
                     </div>
                   </div>
                   <details class="fold">
@@ -467,8 +475,8 @@ const coachSince = coach && (team as any).coach_since
                         <li class="card fpc">
                           <span class="term fpc-name" role="heading" aria-level="3" tabindex="0" data-tip={t.tip}>{t.label}</span>
                           <div class="ends"><span>{t.lo}</span><span>{t.hi}</span></div>
-                          <div class="lanes">{x.pct[t.key] !== null && <div class="lane" style={`--b:${x.pct[t.key]};--blo:${x.pct[t.key]};--bhi:${x.pct[t.key]};--c:${x.pct[t.key]};--clo:${x.pct[t.key]};--chi:${x.pct[t.key]}`}><span class="whisk"></span><span class="dot"></span></div>}{x.pct[t.key] === null && <div class="lane empty"></div>}</div>
-                          <p class="gline"><span>{gSay[t.key](x)}</span>{x.pct[t.key] === null && <em>too few starts to place him</em>}</p>
+                          <div class="lanes">{r.pct[t.key] !== null && <div class="lane" style={`--b:${r.pct[t.key]};--blo:${r.pct[t.key]};--bhi:${r.pct[t.key]};--c:${r.pct[t.key]};--clo:${r.pct[t.key]};--chi:${r.pct[t.key]}`}><span class="whisk"></span><span class="dot"></span></div>}{r.pct[t.key] === null && <div class="lane empty"></div>}</div>
+                          <p class="gline"><span>{((w) => (w === '–' ? w : `This season: ${w}`))(gSay[t.key](x))}</span>{r.pct[t.key] === null && <em>too few starts to place him</em>}</p>
                         </li>
                       ))}
                     </ul>
@@ -505,12 +513,14 @@ const coachSince = coach && (team as any).coach_since
         </div>
         {srcSides.map(([side], si) => (
           <div data-src={side} hidden={si !== 0}>
-            {gModes.map(([mode, words]) => {
+            {/* Goal mixes are mostly luck, and a share blended over two seasons read as this season's: this season's goals
+                under both Seasons settings (KJ, 2026-12-21: blending is for rankings and trends, never for figures). */}
+            {([['season', 'this season']] as const).map(([mode, words]) => {
               const x = how.sources![mode]?.[side];
-              if (!x) return <div class={`gmode m-${mode}`}><p class="note">No goals yet {words}.</p></div>;
+              if (!x) return <div><p class="note">No goals yet {words}.</p></div>;
               const thin = x.goals < 40;
               return (
-                <div class={`gmode m-${mode}`}>
+                <div>
                   <p class="src-say">{srcSay(x, side)}</p>
                   <div class:list={['card', { thin }]}>
                     <ul class="srows t-one">

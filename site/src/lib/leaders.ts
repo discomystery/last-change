@@ -1,6 +1,6 @@
 // Skater rankings: every rated skater on one rating at a time. Built once at build time from the player files and
 // served as one small JSON file per rating, so the rankings page only loads the list being looked at.
-import { TRAITS, EDGE, GROUPS, peerWord, type Mode } from './players';
+import { TRAITS, EDGE, GROUPS, peerWord, here, type Mode } from './players';
 
 export const modes: Mode[] = ['blend', 'season'];
 /** Ratings in the order the player page shows them, then the NHL EDGE measures. */
@@ -28,9 +28,13 @@ export function ratingRows(key: string): Record<Mode, Row[]> {
     for (const m of modes) {
       const e = rating.edge ? p.edge?.[m]?.[key] : p.traits?.[key]?.[m];
       if (!e || !e.ok || e.rank == null) continue;
-      const v = e.index ?? e.v;
-      const row: Row = { id: p.id, v: e.v, r: e.rank, p: e.pct, lo: e.lo ?? e.pct, hi: e.hi ?? e.pct, vs: e.vs ?? p.group, s: rating.info.short(v), t: `${cap(rating.info.say(v))}.` };
-      if (e.raw !== undefined && rating.info.raw) Object.assign(row, { rr: e.raw, rp: e.raw_pct, rs: rating.info.rawShort!(e.raw), rt: `${cap(rating.info.raw(e.raw))}.` });
+      // Blends are for rankings, never figures: under Blended the order, dot and range count last season, but the
+      // number shown is this season's (or last season's, labelled, for a player who hasn't played this season).
+      const s = m === 'blend' ? here(p, rating.edge ? p.edge?.season?.[key] : p.traits?.[key]?.season, m) : null;
+      const f = s ?? e, when = m === 'season' ? '' : s ? 'This season: ' : 'Last season: ';
+      const v = f.index ?? f.v;
+      const row: Row = { id: p.id, v: e.v, r: e.rank, p: e.pct, lo: e.lo ?? e.pct, hi: e.hi ?? e.pct, vs: e.vs ?? p.group, s: rating.info.short(v), t: when ? `${when}${rating.info.say(v)}.` : `${cap(rating.info.say(v))}.` };
+      if (e.raw !== undefined && rating.info.raw) Object.assign(row, { rr: e.raw, rp: e.raw_pct, rs: rating.info.rawShort!(f.raw ?? e.raw), rt: when ? `${when}${rating.info.raw(f.raw ?? e.raw)}.` : `${cap(rating.info.raw(f.raw ?? e.raw))}.` });
       out[m].push(row);
     }
   }
