@@ -108,7 +108,7 @@ const base = import.meta.env.BASE_URL;
     const rank = (rows, me) => [...rows].sort((a, b) => boost(b, me) - boost(a, me));
 
     // One featured game: matchup, headline, a few sentences, why we picked it, and the way in.
-    const feature = (r, kind, me) => {
+    const feature = (r, kind, me, label) => {
       const g = { ...r, t: r.start ? new Date(r.start) : dateOf(r.date) };
       const href = kind === 'result' ? (RECAP.has(r.id) ? `${base}recap/${r.id}/` : `${base}games/#${r.date}`) : (r.preview ? `${base}preview/${r.id}/` : `${base}games/#${r.date}`);
       const a = el('a', 'card feat');
@@ -117,7 +117,7 @@ const base = import.meta.env.BASE_URL;
       const top = el('div', 'feat-top');
       const eb = el('span', 'eyebrow', kind === 'result' ? (r.venue ?? '') : null);
       if (kind !== 'result') eb.append(el('span', 'lv-clock', time.format(g.t)), r.venue ? ` · ${r.venue}` : '');
-      top.append(el('span', 'box-h', kind === 'result' ? 'Game of the night' : 'Game to watch'), eb);
+      top.append(el('span', 'box-h', label ?? (kind === 'result' ? 'Game of the night' : 'Game to watch')), eb);
       const m = el('p', 'feat-m');
       if (kind === 'result') {
         m.append(ab(r.away, g), el('span', 'sc', String(r.as)), el('span', 'dash', '–'), el('span', 'sc', String(r.hs)), ab(r.home, g));
@@ -178,6 +178,120 @@ const base = import.meta.env.BASE_URL;
     };
     const more = (text, href) => { const a = el('a', 'more', text); a.href = href; return a; };
 
+    // ---- Mock-up variants for the "every game's story" pitch (?v=a|b|c|d) ----
+    const V = new URLSearchParams(location.search).get('v');
+    const hrefOf = (r, kind) => kind === 'result' ? (RECAP.has(r.id) ? `${base}recap/${r.id}/` : `${base}games/#${r.date}`) : (r.preview ? `${base}preview/${r.id}/` : `${base}games/#${r.date}`);
+    const deck = (rows, kind, me, first, rest, onMove) => {
+      const w = el('div', 'deck');
+      const track = el('div', 'deck-track');
+      track.append(...rows.map((r, i) => { const c = feature(r, kind, me, i ? rest : first); c.dataset.id = r.id; return c; }));
+      const nav = el('div', 'deck-nav');
+      const prev = el('button', 'deck-arrow', '‹'); prev.type = 'button'; prev.setAttribute('aria-label', 'Previous game');
+      const next = el('button', 'deck-arrow', '›'); next.type = 'button'; next.setAttribute('aria-label', 'Next game');
+      const count = el('span', 'deck-count');
+      const dots = el('span', 'deck-dots');
+      dots.append(...rows.map((_, i) => { const d = el('button', 'deck-dot'); d.type = 'button'; d.setAttribute('aria-label', `Game ${i + 1}`); d.onclick = () => go(i); return d; }));
+      nav.append(prev, dots, count, next);
+      w.append(track, nav);
+      let at = 0;
+      const step = () => track.children[1] ? track.children[1].offsetLeft - track.children[0].offsetLeft : track.clientWidth;
+      const go = (i) => track.scrollTo({ left: Math.max(0, Math.min(rows.length - 1, i)) * step(), behavior: 'smooth' });
+      prev.onclick = () => go(at - 1); next.onclick = () => go(at + 1);
+      const mark = () => {
+        at = Math.round(track.scrollLeft / step());
+        count.textContent = `${at + 1} of ${rows.length}`;
+        [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at));
+        prev.disabled = at === 0; next.disabled = at === rows.length - 1;
+        onMove?.(rows[at].id);
+      };
+      track.addEventListener('scroll', () => requestAnimationFrame(mark), { passive: true });
+      requestAnimationFrame(mark);
+      w.go = (id) => go(rows.findIndex((r) => r.id === id));
+      return w;
+    };
+    const mini = (r, kind, me) => {
+      const g = { ...r, t: r.start ? new Date(r.start) : dateOf(r.date) };
+      const a = el('a', 'card mini');
+      a.href = hrefOf(r, kind);
+      const m = el('p', 'mini-m');
+      if (kind === 'result') {
+        const hw = r.hs > r.as;
+        m.append(ab(r.away, g, `ab${hw ? ' l' : ''}`), el('span', `sc${hw ? ' l' : ''}`, String(r.as)), el('span', 'dash', '–'), el('span', `sc${hw ? '' : ' l'}`, String(r.hs)), ab(r.home, g, `ab${hw ? '' : ' l'}`));
+        if (r.end && r.end !== 'REG') m.append(el('span', 'end', r.end));
+      } else {
+        const tm = el('span', 'mini-time'); tm.append(el('span', 'lv-clock', time.format(g.t)));
+        m.append(ab(r.away, g), el('span', 'at', 'at'), ab(r.home, g), tm);
+      }
+      a.append(m);
+      if (r.head) a.append(el('h4', null, r.head));
+      if (r.story) a.append(el('p', 'mini-story', r.story));
+      a.append(el('span', 'mini-go', kind === 'result' ? 'Post-game ›' : 'Preview ›'));
+      return a;
+    };
+    const variant = (split, top, ranked, kind, me, allHref, allText, listHead, first, rest) => {
+      const others = ranked.filter((r) => r !== top);
+      const order = [top, ...others];
+      if (V === 'a') {
+        const list = card(listHead, 'Most interesting first');
+        order.forEach((r) => { const x = row(r, kind, me); x.dataset.id = r.id; list.append(x); });
+        list.append(more(allText, allHref));
+        const d = deck(order, kind, me, first, rest, (id) => list.querySelectorAll('.row').forEach((x) => x.classList.toggle('on', x.dataset.id === String(id))));
+        split.replaceChildren(d, list);
+      } else if (V === 'b') {
+        const side = () => getComputedStyle(split).gridTemplateColumns.split(' ').length > 1;
+        let feat = feature(top, kind, me, first);
+        const list = card(listHead, 'Tap a game to read its story');
+        list.classList.add('pickable');
+        order.forEach((r, i) => {
+          const x = row(r, kind, me);
+          if (!i) x.classList.add('on');
+          x.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (side()) {
+              const f = feature(r, kind, me, r === top ? first : rest);
+              feat.replaceWith(f); feat = f;
+              list.querySelectorAll('.row').forEach((y) => y.classList.toggle('on', y === x));
+            } else {
+              const open = x.nextElementSibling?.classList.contains('acc');
+              list.querySelectorAll('.acc').forEach((y) => y.remove());
+              list.querySelectorAll('.row').forEach((y) => y.classList.remove('on'));
+              if (open) return;
+              x.classList.add('on');
+              const p = el('div', 'acc');
+              if (r.head) p.append(el('h4', null, r.head));
+              if (r.story) p.append(el('p', null, r.story));
+              const go = el('a', 'go', kind === 'result' ? 'Post-game ›' : 'Preview ›'); go.href = hrefOf(r, kind);
+              p.append(go);
+              x.after(p);
+            }
+          });
+          list.append(x);
+        });
+        list.append(more(allText, allHref));
+        split.replaceChildren(feat, list);
+        split.classList.add('b-phone');
+      } else if (V === 'c') {
+        const strip = el('div', 'strip-wrap');
+        const h = el('div', 'list-h strip-h'); h.append(el('span', 'box-h', listHead), el('span', 'eyebrow', 'Swipe for more ›'));
+        const s = el('div', 'strip');
+        s.append(...others.map((r) => mini(r, kind, me)));
+        const all = more(allText, allHref);
+        strip.append(h, s, all);
+        split.replaceChildren(feature(top, kind, me, first), strip);
+        split.classList.add('c-split');
+      } else if (V === 'd') {
+        const list = card(listHead, 'Most interesting first');
+        list.classList.add('heads');
+        others.forEach((r) => {
+          const x = row(r, kind, me);
+          if (r.head) { x.querySelector('.tag').remove(); x.append(el('span', 'hl', r.head)); }
+          list.append(x);
+        });
+        list.append(more(allText, allHref));
+        split.replaceChildren(feature(top, kind, me, first), list);
+      }
+    };
+
     // Last night: the latest game day before today wherever the visitor is (the day turns over at 3 AM, window.lcDay).
     // Today's own results take over once none of today's games are left to play, or after midnight (before the 3 AM
     // turnover), so late at night tonight's scores lead instead of the night before's.
@@ -195,6 +309,7 @@ const base = import.meta.env.BASE_URL;
       const ranked = rank(b.rows, me);
       const top = ranked.find((r) => r.away !== me && r.home !== me && !r.pending) ?? ranked[0];
       const split = document.getElementById('night-split');
+      if (V) { variant(split, top, ranked, 'result', me, `${base}games/#${b.date}`, `All ${b.games} results ›`, 'Other results', 'Game of the night', 'Last night'); return; }
       const list = card('Other results', 'Most interesting first');
       ranked.filter((r) => r !== top).slice(0, 6).forEach((r) => list.append(row(r, 'result', me)));
       list.append(more(`All ${b.games} results ›`, `${base}games/#${b.date}`));
@@ -217,6 +332,7 @@ const base = import.meta.env.BASE_URL;
       const top = ranked.find((r) => r.away !== me && r.home !== me) ?? ranked[0];
       const rest = ranked.filter((r) => r !== top);
       const split = document.getElementById('today-split');
+      if (V) { fill = () => {}; variant(split, top, ranked, 'coming', me, `${base}games/#${tn.date}`, `All ${tn.games} of tonight’s games ›`, tn.date === today ? 'Also tonight' : 'Also that day', 'Game to watch', tn.date === today ? 'Tonight' : 'That day'); return; }
       const feat = feature(top, 'coming', me);
       const lists = el('div', 'stack');
       split.replaceChildren(feat, lists);
@@ -514,4 +630,42 @@ const base = import.meta.env.BASE_URL;
   #home .lead-top { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
   #home .dyn h3 { font: 600 22px/1.2 var(--display); font-variation-settings: 'SOFT' 100; margin: 6px 0 4px; text-wrap: balance; }
   #home .dyn p.so-sub { font: 400 15px/1.5 var(--body); color: var(--ink-2); }
+
+  /* ---- pitch variants ---- */
+  #home .deck { min-width: 0; }
+  #home .deck-track { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+  #home .deck-track::-webkit-scrollbar { display: none; }
+  #home .deck-track > .feat { flex: 0 0 100%; scroll-snap-align: start; }
+  #home .deck-track > .feat .feat-foot { margin-top: auto; }
+  #home .deck-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; font: 600 13px var(--ui); color: var(--ink-3); }
+  #home .deck-arrow { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: 500 22px/1 var(--ui); cursor: pointer; }
+  #home .deck-arrow:disabled { opacity: 0.35; cursor: default; }
+  #home .deck-dots { display: flex; gap: 6px; }
+  #home .deck-dot { width: 7px; height: 7px; border-radius: 50%; border: 0; padding: 0; background: var(--track); cursor: pointer; }
+  #home .deck-dot.on { background: var(--ink); }
+  #home .deck-count { font-variant-numeric: tabular-nums; min-width: 6ch; text-align: center; }
+  @media (max-width: 719px) { #home .deck-track > .feat { flex-basis: 88%; } #home .deck-count { display: none; } }
+  #home .row.on { background: color-mix(in srgb, var(--track) 80%, transparent); }
+  #home .pickable .row { cursor: pointer; }
+  #home .acc { padding: 4px 14px 14px; display: grid; gap: 6px; background: color-mix(in srgb, var(--track) 70%, transparent); }
+  #home .acc h4 { font: 600 18px/1.2 var(--display); font-variation-settings: 'SOFT' 100; }
+  #home .acc p { font: 400 14.5px/1.5 var(--body); color: var(--ink-2); }
+  #home .acc .go { font: 600 14px var(--ui); color: var(--ink); text-decoration: none; justify-self: end; }
+  #home .c-split { grid-template-columns: 1fr !important; }
+  #home .strip-wrap { min-width: 0; }
+  #home .strip-h { padding: 0 2px 8px; }
+  #home .strip { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; scrollbar-width: thin; }
+  #home .mini { flex: 0 0 min(300px, 78%); scroll-snap-align: start; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--ink); }
+  #home .mini-m { display: flex; align-items: baseline; gap: 6px; font-size: 20px; white-space: nowrap; }
+  #home .mini-m .sc { font: 700 20px var(--ui); }
+  #home .mini-m .l { color: var(--ink-3); font-weight: 500; }
+  #home .mini-m .ab.l { opacity: 0.65; }
+  #home .mini-m .dash { color: var(--ink-3); }
+  #home .mini-m .end, #home .mini-time { font: 600 11px var(--ui); color: var(--ink-3); letter-spacing: 0.05em; margin-left: auto; }
+  #home .mini-m .at { font: italic 500 14px var(--body); color: var(--ink-3); }
+  #home .mini h4 { font: 600 18px/1.2 var(--display); font-variation-settings: 'SOFT' 100; text-wrap: balance; }
+  #home .mini-story { font: 400 14px/1.5 var(--body); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  #home .mini-go { margin-top: auto; font: 600 13px var(--ui); align-self: end; }
+  #home .strip-wrap .more { border-top: 0; padding: 8px 2px; }
+  #home .heads .row .hl { grid-column: 1 / -1; grid-row: 3; font: 500 15px/1.35 var(--body); color: var(--ink-2); margin-top: 4px; }
 </style>
