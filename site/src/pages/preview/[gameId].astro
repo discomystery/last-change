@@ -125,7 +125,15 @@ const yMax = Math.max(...gy) + 0.1;
 const xMid = [...gx].sort((a, b) => a - b)[Math.floor(gx.length / 2)];
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0/, ''));
-const gModes = [['blend', 'this season and last'], ['season', 'this season']] as const;
+const gModes = ['blend', 'season'] as const;
+// Goalie numbers are always this season's own (KJ, 2026-12-21: goaltending is streaky, and a blended save figure read
+// as this season's). Last season only steadies the RANKINGS (pips, markers, scale lanes), and only under Blended and
+// until he has RATE_ALONE starts this season. Picked by predicting the rest of 2024-25 and 2025-26 from a goalie's
+// first N starts (rank correlation, goals saved above expected and shots faced per 60): adding last season helped up
+// to about 15 starts; from 20 on this season alone did as well or better (GSAx at 20 starts 0.34 vs 0.18 blended).
+const RATE_ALONE = 20;
+const rateOf = (g: Goalie, mode: 'blend' | 'season') => (mode === 'season' || g.season.starts >= RATE_ALONE ? g.season : g.blend);
+const leans = (g: Goalie, mode: 'blend' | 'season') => mode === 'blend' && g.season.starts < RATE_ALONE;
 const gSay: Record<string, (g: GMode) => string> = {
   gsax: (g) => `${sgn(g.gsax)} goals saved above expected in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
@@ -403,7 +411,7 @@ import recapIndex from '../../../public/data/recaps/index.json';
 
   <Section id="goalies" title="Goalies" placeholder={false} takeaway="Is each goalie stopping more than he should, and what is his team asking him to face?">
     <Fragment slot="explain">
-      <p class="note">{guessed ? 'The menus list every goalie on each team and open on the one we expect to start: NHL.com’s projected starter once its game-day preview is up (right about 9 times in 10 this season), otherwise our own guess from who has started lately and whether it is the second night of a back-to-back (right about 7 times in 10 in past seasons).' : 'The menus list every goalie on each team, busiest this season first; the site does not yet know who will start.'} Expected-goal models can’t see passes before a shot, so a goalie whose team gives up many cross-ice passes looks worse here than he really is.</p>
+      <p class="note">{guessed ? 'The menus list every goalie on each team and open on the one we expect to start: NHL.com’s projected starter once its game-day preview is up (right about 9 times in 10 this season), otherwise our own guess from who has started lately and whether it is the second night of a back-to-back (right about 7 times in 10 in past seasons).' : 'The menus list every goalie on each team, busiest this season first; the site does not yet know who will start.'} Every number on the goalie cards is this season’s alone. Under Blended, the ranking dots also count last season until a goalie has {RATE_ALONE} starts, since a few weeks of goaltending can swing a long way. Expected-goal models can’t see passes before a shot, so a goalie whose team gives up many cross-ice passes looks worse here than he really is.</p>
     </Fragment>
     <div class="stpick">
       <span>Show</span>
@@ -420,31 +428,34 @@ import recapIndex from '../../../public/data/recaps/index.json';
       </p>
     )}
     <div class="nu2">{order.map((a) => <NetUsage team={a} before={isoDay} side={side(a)} title />)}</div>
-    {gModes.map(([mode, words]) => (
+    {gModes.map((mode) => (
       <div class={`gmode m-${mode}`}>
         <div class="g3">
           {[away, null, home].map((a) => a === null ? (
             <div class="card gmid">
               <p class="chart-title"><span class="term" tabindex="0" data-tip="Higher means the goalie is stopping more than expected. Further right means his team gives up more in front of him. Gray dots are every goalie with at least ten starts over this season and last; point at one to see who it is.">Helping, or hung out to dry?</span></p>
-              {lg.length === 0 ? <p class="note">No goalie has played yet this season.</p> : <Quadrant tall league={lg} xDomain={xDom} yDomain={[-yMax, yMax]} xMid={xMid} highlights={order.flatMap((t) => goaliesOf(t).filter((o) => o.blend.xga60 !== null && o.blend.gsax60 !== null).map((o) => ({ team: side(t), name: o.name, probable: o.blend.starts >= goalieData.min_starts.blend, x: o.blend.xga60!, y: o.blend.gsax60! })))} />}
+              <p class="chart-sub">Where each goalie sits over this season and last</p>
+              {lg.length === 0 ? <p class="note">No goalie has played yet this season.</p> : <Quadrant tall plain league={lg} xDomain={xDom} yDomain={[-yMax, yMax]} xMid={xMid} highlights={order.flatMap((t) => goaliesOf(t).filter((o) => o.blend.xga60 !== null && o.blend.gsax60 !== null).map((o) => ({ team: side(t), name: o.name, probable: o.blend.starts >= goalieData.min_starts.blend, x: o.blend.xga60!, y: o.blend.gsax60! })))} />}
             </div>
           ) : goaliesOf(a).map((g, gi) => {
-            const x = g[mode];
-            const few = x.pct.gsax === null;
+            const x = g.season;
+            const r = rateOf(g, mode);
+            const few = r.pct.gsax === null;
             return (
               <div class:list={['card', 'gcard', `t-${side(a)}`]} data-goalie={g.id} hidden={gi !== 0}>
                 <div class="ghead">
                   <div class="ghead-text">
-                    <p class="gname"><i></i><PLink id={g.id} name={g.name} /><span class="n">{x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots, {words}</span></p>
-                    <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={x.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots: ${compared(x.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                    <p class="gname"><i></i><PLink id={g.id} name={g.name} /><span class="n"><b class="gseason">This season:</b> {x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots</span></p>
+                    <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots${leans(g, mode) ? ', ranked over this season and last' : ''}: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                    {leans(g, mode) && !few && <p class="glean">Dots rank him on this season and last until he has {RATE_ALONE} starts. The numbers are this season’s alone.</p>}
                   </div>
                   <Portrait id={g.id} size={96} class="g-photo" />
                 </div>
                 <dl class="gkv">
                   {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger save %</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
-                  <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60 ?? '–'} {!few && <Marker pct={x.pct.busy!} tip={`${compared(x.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
-                  <div><dt><span class="term" tabindex="0" data-tip="Dangerous chances his team gives up in front of him within seconds of losing the puck, per 60. Public data cannot see where defenders are.">Defensive breakdowns per 60</span></dt><dd>{x.bd60 ?? '–'} {!few && <Marker pct={x.pct.breakdowns!} tip={`${x.pct.breakdowns! > 55 ? `His team breaks down in front of him more often than ${x.pct.breakdowns}% of goalies’ teams do` : x.pct.breakdowns! < 45 ? `His team breaks down in front of him less often than ${100 - x.pct.breakdowns!}% of goalies’ teams do` : 'His team breaks down in front of him about as often as most'}.`} />}</dd></div>
-                  <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={x.pct.steady!} tip={`${compared(x.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
+                  <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60 ?? '–'} {!few && <Marker pct={r.pct.busy!} tip={`${compared(r.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
+                  <div><dt><span class="term" tabindex="0" data-tip="Dangerous chances his team gives up in front of him within seconds of losing the puck, per 60. Public data cannot see where defenders are.">Defensive breakdowns per 60</span></dt><dd>{x.bd60 ?? '–'} {!few && <Marker pct={r.pct.breakdowns!} tip={`${r.pct.breakdowns! > 55 ? `His team breaks down in front of him more often than ${r.pct.breakdowns}% of goalies’ teams do` : r.pct.breakdowns! < 45 ? `His team breaks down in front of him less often than ${100 - r.pct.breakdowns!}% of goalies’ teams do` : 'His team breaks down in front of him about as often as most'}.`} />}</dd></div>
+                  <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={r.pct.steady!} tip={`${compared(r.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
                 </dl>
               </div>
             );
@@ -459,12 +470,12 @@ import recapIndex from '../../../public/data/recaps/index.json';
                 <div class="ends"><span>{t.lo}</span><span>{t.hi}</span></div>
                 <div class="lanes">
                   {order.flatMap((a) => goaliesOf(a).map((g, gi) => {
-                    const p = g[mode].pct[t.key];
+                    const p = rateOf(g, mode).pct[t.key];
                     return p === null ? <div class:list={['lane', 'empty', `t-${side(a)}`]} data-goalie={g.id} hidden={gi !== 0}></div> : <div class:list={['lane', `t-${side(a)}`]} data-goalie={g.id} hidden={gi !== 0} style={`--b:${p};--blo:${p};--bhi:${p};--c:${p};--clo:${p};--chi:${p}`}><span class="whisk"></span><span class="dot"></span></div>;
                   }))}
                 </div>
                 <ul class="gsays">
-                  {order.flatMap((a) => goaliesOf(a).map((g, gi) => <li class={`t-${side(a)}`} data-goalie={g.id} hidden={gi !== 0}><i></i><span><b>{g.name}:</b> {gSay[t.key](g[mode])}{g[mode].pct[t.key] === null && <em> (too few starts to place)</em>}</span></li>))}
+                  {order.flatMap((a) => goaliesOf(a).map((g, gi) => <li class={`t-${side(a)}`} data-goalie={g.id} hidden={gi !== 0}><i></i><span><b>{g.name}:</b> {((w) => (w === '–' ? w : `${w} this season`))(gSay[t.key](g.season))}{rateOf(g, mode).pct[t.key] === null && <em> (too few starts to place)</em>}</span></li>))}
                 </ul>
               </li>
             ))}
@@ -590,6 +601,9 @@ import recapIndex from '../../../public/data/recaps/index.json';
   .g3 > [hidden], .gnights > [hidden], .fpc [hidden] { display: none; }
   .gmid { display: flex; flex-direction: column; justify-content: center; }
   .gname { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .gname .gseason { font-weight: 600; color: var(--ink-2); }
+  .glean { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -4px 0 10px; }
+  .chart-sub { font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin: -6px 0 10px; }
   .gsays { display: grid; gap: 6px; font: 400 14px/1.4 var(--ui); }
   .gsays li { display: grid; grid-template-columns: 10px 1fr; gap: 8px; align-items: baseline; }
   .gsays i { width: 10px; height: 10px; border-radius: 50%; background: var(--team); }

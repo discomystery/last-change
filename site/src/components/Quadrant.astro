@@ -1,8 +1,13 @@
 ---
 interface Pt { x: number; y: number; name?: string; team?: string }
 interface Hi extends Pt { team: string; name: string; probable: boolean }
-interface Props { league: Pt[]; highlights: Hi[]; tall?: boolean; xDomain?: [number, number]; yDomain?: [number, number]; xMid?: number }
-const { league, highlights, tall = false, xDomain = [1.9, 3.25], yDomain = [-0.75, 0.75], xMid = 2.575 } = Astro.props;
+interface Props { league: Pt[]; highlights: Hi[]; tall?: boolean; xDomain?: [number, number]; yDomain?: [number, number]; xMid?: number; plain?: boolean }
+const { league, highlights, tall = false, xDomain = [1.9, 3.25], yDomain = [-0.75, 0.75], xMid = 2.575, plain = false } = Astro.props;
+// `plain` keeps figures out of the tooltips and says only where the dot sits (previews plot this season and last
+// together, and blended figures are never shown as numbers there).
+const say = (p: Pt) => plain
+  ? `${p.y >= 0 ? 'stopping more than expected' : 'stopping fewer than expected'}, behind a team that allows ${p.x >= xMid ? 'more' : 'fewer'} chances than most`
+  : null;
 // `tall` draws a near-square chart for narrow, tall slots.
 // The plot sits in a pale box with the quadrant names inside its corners; the vertical range gets extra room so dots
 // clear those names.
@@ -50,7 +55,7 @@ const labels = highlights.map((p) => {
   <text class="q-corner" x={W - 12} y={bh - 26} text-anchor="end"><tspan x={W - 12}>Trouble</tspan><tspan x={W - 12} dy="13">everywhere</tspan></text>
   <text class="q-axis-label" x={W / 2} y={H - 6} text-anchor="middle">Team allows fewer chances ← → more chances</text>
   {league.map((p) => (
-    <g class="q-pt" data-tip={p.name ? `${p.name}${p.team ? ` (${p.team})` : ''}: ${p.y > 0 ? '+' : '−'}${Math.abs(p.y).toFixed(2)} goals saved above expected per 60; his team allows ${p.x.toFixed(2)} expected goals per 60 in front of him.` : undefined}>
+    <g class="q-pt" data-tip={p.name ? `${p.name}${p.team ? ` (${p.team})` : ''}: ${say(p) ? `${say(p)}.` : `${p.y > 0 ? '+' : '−'}${Math.abs(p.y).toFixed(2)} goals saved above expected per 60; his team allows ${p.x.toFixed(2)} expected goals per 60 in front of him.`}` : undefined}>
       <circle class="q-hit" cx={X(p.x)} cy={Y(p.y)} r="8" />
       <circle class="q-lg" cx={X(p.x)} cy={Y(p.y)} r="3" />
     </g>
@@ -58,7 +63,7 @@ const labels = highlights.map((p) => {
   {highlights.map((p, i) => {
     const l = labels[i];
     return (
-      <g class={`t-${p.team}`} data-tip={`${p.name} (${p.team}): ${p.y > 0 ? '+' : '−'}${Math.abs(p.y).toFixed(2)} goals saved above expected per 60; team allows ${p.x.toFixed(2)} expected goals per 60 in front of him`}>
+      <g class={`t-${p.team}`} data-tip={`${p.name} (${p.team}): ${say(p) ?? `${p.y > 0 ? '+' : '−'}${Math.abs(p.y).toFixed(2)} goals saved above expected per 60; team allows ${p.x.toFixed(2)} expected goals per 60 in front of him`}`}>
         <circle class:list={['q-hi', { backup: !p.probable }]} cx={X(p.x)} cy={Y(p.y)} r="6.5" />
         <text class="q-name" x={l.lx} y={l.ly} text-anchor={l.anchor}>{p.name}</text>
       </g>
