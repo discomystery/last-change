@@ -528,7 +528,7 @@ def luck_items(away: str, home: str, season: int, before: str, W, names: dict[in
                         f"chances into. Runs like that tend to cool off.")
             else:
                 text = (f"{who} has {goals} on chances worth about {r['xg']:.1f} goals, well below what his finishing usually "
-                        f"turns chances into. If the chances keep coming, so should the goals.")
+                        f"turns chances into. If the chances keep coming, the goals are likely to follow.")
             out.append({"tag": "Luck may turn", "text": text, "pid": r["player_id"], "d": abs(d)})
     out.sort(key=lambda i: -i.pop("d"))
     for i, x in enumerate(out):  # one a preview usually makes the list; the other club's only when there is room
@@ -595,7 +595,7 @@ def preview_sentence(away: str, home: str, season: int, before: str, W) -> str |
     poor = lambda r: r["gap"] < 0 and r["play"] < POOR_PLAY
     if side(ra) == side(rh) != 0 and poor(ra) == poor(rh):  # the same story twice reads as a list: "So is the Islanders’ (.615 on chances worth .521)"
         h = (f"So is {W.poss(home)} ({p3(rh['pp'])} on chances worth {p3(rh['play'])}){why(rh)}" if side(rh) > 0 else
-             f"So have {W.the(home)} ({p3(rh['pp'])} on chances worth {p3(rh['play'])}){why(rh).replace(', and ', ', where ', 1)}")
+             f"So have {W.the(home)} ({p3(rh['pp'])} on chances worth {p3(rh['play'])}){why(rh)}")
         return f"{cap_(a)}. {h}.{tail}"
     h = clause(home, rh)
     if "," in a or "," in h:

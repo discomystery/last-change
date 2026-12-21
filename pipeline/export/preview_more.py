@@ -572,7 +572,10 @@ def how_they_play(away: str, home: str, fp: dict, season: int, day: str, W, gist
             if k not in DEFEND and ln.startswith("their ") and " could " in ln:  # their own attack: "..., and that could ..."
                 ln, link = "that could " + ln.split(" could ", 1)[1], ", and "
             words += rank_tag(k, b, tips, words)
-            sents.append(f"{cap(W.the(t)) if t in opposite else 'They'} also {words}{link}{ln}")
+            lead = f"{cap(W.the(t)) if t in opposite else 'They'} also"
+            if sents and sents[-1].startswith("They also"):  # never two "They also" in a row (outside notes Dec 15)
+                lead = "On top of that, they"
+            sents.append(f"{lead} {words}{link}{ln}")
         if sc:
             sents.append(sc)
     said = " ".join(sents)

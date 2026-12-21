@@ -231,7 +231,7 @@ def test_insurance_that_became_the_official_winner_is_not_a_second_winner():
     # DET at STL, outside notes Nov 10: "put the Blues ahead for good" then "... and that one stood up as the winner"
     gm = _game([(1, 300, False, 1, "ev"), (2, 300, True, 3, "ev"), (2, 420, True, 4, "ev"), (3, 900, True, 5, "ev"), (3, 1150, False, 2, "ev")])
     text = " ".join(timeline.paragraph(gm))
-    assert "stood up as the winner" not in text and "that insurance goal turned out to be the winner" in text
+    assert "stood up as the winner" not in text and "that goal went down as the official game-winner" in text
 
 
 def test_a_period_named_later_in_a_sentence_does_not_rename_an_earlier_one():

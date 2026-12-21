@@ -113,8 +113,13 @@ class Season:
                                             .group_by("game_id", "team_id", "period", "period_type")
                                             .agg(pl.len(), (pl.col("type") == "goal").sum()).iter_rows()):
             self.by_period[(gid, tid, per)] = (ptype, int(gl), int(n))
-        pen = pl.read_parquet(d / "events.parquet", columns=["game_id", "p1", "pen_type"]) if "pen_type" in pl.read_parquet_schema(d / "events.parquet") else None
+        schema = pl.read_parquet_schema(d / "events.parquet")
+        pen = pl.read_parquet(d / "events.parquet", columns=["game_id", "p1", "pen_type", "sec"] + (["pen_min"] if "pen_min" in schema else [])) if "pen_type" in schema else None
         self.ejected = set() if pen is None else {(g, p) for g, p in pen.filter(pl.col("pen_type").is_in(["GAM", "MAT"])).select("game_id", "p1").iter_rows()}
+        self.pen_box = {}  # (game, player) -> [(sec, minutes)]: penalty time that keeps him off the ice
+        if pen is not None and "pen_min" in pen.columns:
+            for g, p, s, m in pen.filter(pl.col("p1").is_not_null() & pl.col("pen_min").is_not_null()).select("game_id", "p1", "sec", "pen_min").iter_rows():
+                self.pen_box.setdefault((g, p), []).append((s, m))
         self.goal_times = {}
         for gid, t, sec in ev.filter((pl.col("type") == "goal") & (pl.col("period_type") != "SO")).select("game_id", "team_id", "sec").iter_rows():
             self.goal_times.setdefault((gid, t), []).append(sec)
@@ -139,6 +144,8 @@ class Season:
         other = self.stints.filter((pl.col("game_id") == gid) & (pl.col(col).is_not_null()) & (pl.col(col) != goalie) & (pl.col("start") > at))
         return {"sec": at, "how": how, "back": bool(other.height)}  # back: the goalie he replaced (or another) went in again
 
+    BOX_SLACK = 300  # penalty time ending within five minutes of the end counts as the rest of the game
+
     def exits(self, gid: int, tid: int) -> list[dict]:
         """Skaters who stopped taking shifts with at least a full period still to play (`EXIT_SEC`), earliest first.
         Over 2025-26, 70% of skaters who sat out the last 20 minutes or more missed the team's next game too (6% of all
@@ -161,6 +168,11 @@ class Season:
             if gone < EXIT_SEC:
                 continue
             ejected = (gid, p) in self.ejected
+            # penalty minutes that run out the game are no exit: Kaiser's instigator, fighting major and misconduct at
+            # 2:44 of the third read as "didn't play after 2:44" (CHI at OTT, outside notes Dec 18)
+            boxed = sum(m for s, m in self.pen_box.get((gid, p), []) if at - 5 <= s <= at + 60)
+            if not ejected and boxed and at + boxed * 60 >= end - self.BOX_SLACK:
+                continue
             if not ejected and nxt and (nxt, p) in self.dressed and gone < BENCHED_SEC:
                 continue
             out.append({"id": p, "name": self.full.get(p, self.name.get(p, "?")), "pos": self.pos.get((gid, p)), "sec": int(at), "ejected": ejected,

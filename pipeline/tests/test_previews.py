@@ -189,7 +189,7 @@ def test_penalty_context():
     places = {"AAA": "Aville", "BBB": "Btown", "CCC": "Ccity", "DDD": "Dburg"}
     clash = {"kind": "clash", "metric": "pp", "team": "AAA", "opp": "BBB"}
     s = penalty_context(clash, fp, places)
-    assert s and "should get its chances" in s and s.count("Aville") <= 1
+    assert s and "is likely to get its chances" in s and s.count("Aville") <= 1
     # a power-play call that expects FEWER power plays says nothing: the context must point the call's way (2026-10-17)
     assert penalty_context({**clash, "team": "BBB", "opp": "AAA"}, fp, places) is None
     # a penalty-kill clash (BBB's kill against AAA's power play) is helped by few power plays
