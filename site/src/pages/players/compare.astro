@@ -134,7 +134,10 @@ const boot = { base, players: skaters.map((p) => [p.id, p.name, p.team, p.pos]),
     const e = est(p, src, k, m);
     if (!e) return m === 'season' ? 'Not rated this season' : 'Not rated: too little time';
     const group = peerOf(k, e.vs ?? p.group);
-    const stat = e.raw !== undefined ? t.short(e.index ?? e.v) : t.short(e.v);
+    // Blends are for rankings, never figures: under Blended the number is this season's (last season's, labelled, if he hasn't played).
+    const ss = m === 'blend' ? est(p, src, k, 'season') : null, f = m === 'blend' && p.games > 0 && ss && ss.v != null ? ss : e;
+    const when = m === 'season' ? '' : f === e ? ' last season' : ' this season';
+    const stat = (f.raw !== undefined ? t.short(f.index ?? f.v) : t.short(f.v)) + when;
     const cmp = src === 'edge' ? compared(e.pct, t.up ?? 'more than', t.down ?? 'less than', group, true) : compared(e.pct, 'better than', 'behind', group, true);
     return `${stat}, ${cmp}`;
   };
