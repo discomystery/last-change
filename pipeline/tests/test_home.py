@@ -24,3 +24,11 @@ def test_rematch_names_late_rounds():
     assert (w, chip) == (16, "Stanley Cup Final rematch") and len(note[0]) <= NOTE_MAX
     assert _rematch({"round": "conference final"}, 8)[1:] == ("Conference final rematch", "Conference final rematch")
     assert _rematch({"round": "first round"}, 8) == (8, "Playoff rematch", "Playoff rematch")
+
+
+def test_form_from_preview():
+    # the game-to-watch card shows both clubs' last ten from the preview's `lately` (KJ, 2026-12-21)
+    g = {"date": "2026-12-20", "opp": "NYR", "home": True, "gf": 3, "ga": 2, "end": "OT", "res": "W"}
+    pv = {"lately": {"CAR": {"n": 1, "games": [g], "record": {"w": 1, "l": 0, "otl": 0}}, "VGK": {"n": 0, "games": [], "record": {}}}}
+    assert home._form(pv) == {"CAR": {"res": [["W", "NYR", True, 3, 2, "OT"]], "rec": "1-0-0"}}
+    assert home._form({}) is None
