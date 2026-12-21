@@ -548,11 +548,11 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
                 <div class="g2">
                   <div class="card gcard">
                     <p class="gname"><span>{p.name}</span><span class="n"><b class="gseason">{g.season ? 'This season:' : 'Last season:'}</b> {x.starts} {x.starts === 1 ? 'start' : 'starts'} · {x.shots} shots faced</span></p>
-                    <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">goals saved above expected</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
+                    <p class="gbig"><strong>{sgn(x.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: how many goals he has prevented compared with an average goalie facing the same shots. Positive is good.">GSAx</span> {few ? <span class="n">too few starts to rate</span> : <Pips pct={r.pct.gsax!} tip={`Saving more than expected, per 60, pulled toward average until he has faced enough shots: ${compared(r.pct.gsax!, 'better than', 'worse than', 'goalies', true)}.`} />}</p>
                     {lean && !few && <p class="glean">Dots rank him on this season and last until he has {RATE_ALONE} starts. The numbers are this season’s alone.</p>}
                     <dl class="gkv">
-                      {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger save %</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
-                      <div><dt>Overall save %</dt><dd>{svp(x.sv)}</dd></div>
+                      {(['low', 'medium', 'high'] as const).map((t) => <div><dt>{t[0].toUpperCase() + t.slice(1)}-danger SV%</dt><dd>{svp(x.tiers[t].sv)} <span class="n">{x.tiers[t].shots} shots</span></dd></div>)}
+                      <div><dt>Overall SV%</dt><dd>{svp(x.sv)}</dd></div>
                       <div><dt><span class="term" tabindex="0" data-tip="Shots on goal he faces per 60.">Shots faced per 60</span></dt><dd>{x.sa60 ?? '–'} {!few && <Marker pct={r.pct.busy!} tip={`${compared(r.pct.busy!, 'busier than', 'quieter than', 'goalies')}.`} />}</dd></div>
                       <div><dt><span class="term" tabindex="0" data-tip="Share of starts where he gave his team a fair chance to win: a save percentage at or above league average, or at least .885 on a light night.">Quality starts</span></dt><dd>{x.qs === null ? '–' : `${x.qs}%`} {!few && <Pips pct={r.pct.steady!} tip={`${compared(r.pct.steady!, 'steadier than', 'streakier than', 'goalies')}.`} />}</dd></div>
                     </dl>

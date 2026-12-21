@@ -8,10 +8,11 @@ import data from '../../public/data/arena_factors.json';
 import fp from '../../public/data/fingerprints.json';
 import teamsData from '../../public/data/teams.json';
 import { fpInfo, ordinal } from '../lib/traits';
+import { ABBR } from '../lib/abbr';
 import '../styles/blocks.css';
 
 const base = import.meta.env.BASE_URL;
-const nav: [string, string][] = [['sources', 'Data'], ['xg', 'Chances'], ['score', 'Score'], ['arena', 'Arenas'], ['blend', 'Blending'], ['lines', 'Lines'], ['players', 'Players'], ['games', 'Previews'], ['limits', 'Limits']];
+const nav: [string, string][] = [['sources', 'Data'], ['xg', 'Chances'], ['score', 'Score'], ['arena', 'Arenas'], ['blend', 'Blending'], ['lines', 'Lines'], ['players', 'Players'], ['games', 'Previews'], ['limits', 'Limits'], ['abbr', 'Abbreviations']];
 
 // ---------- Arenas ----------
 const SHRINK_GAMES = 20; // pipeline/metrics/rink_bias.py
@@ -228,6 +229,10 @@ const asOf = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', t
       <li><strong>Why a player is out</strong> isn’t in the data. When a regular stops dressing, the site says he hasn’t played, never why.</li>
     </ul>
   </Section>
+
+  <Section id="abbr" title="Abbreviations" placeholder={false} lead takeaway="Where the site shows numbers, it uses hockey’s usual short forms. Point at or tap a figure for the full words.">
+    <dl class="abbr">{ABBR.map(([a, w]) => <><dt data-nospell data-serif-num>{a}</dt><dd>{w}.</dd></>)}</dl>
+  </Section>
 </Base>
 
 <script is:inline>
@@ -404,5 +409,8 @@ const asOf = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', t
   .at tbody tr:last-child > * { border-bottom: 0; }
   .settle { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 28px; font-family: var(--ui); }
   .settle li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+  .abbr { margin-top: 16px; display: grid; grid-template-columns: max-content 1fr; gap: 0 20px; font: 400 15px/1.5 var(--ui); }
+  .abbr dt { font-weight: 700; color: var(--ink); padding: 7px 0; border-bottom: 1px solid var(--rule); }
+  .abbr dd { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); }
   .limits { margin-top: 16px; display: grid; gap: 10px; font: 400 15px/1.5 var(--ui); }
 </style>

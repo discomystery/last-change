@@ -43,7 +43,7 @@ const PARTS: [string, string, (yw: string) => string][] = [
       return (
         <li class="card wv">
           <p class="ld-h">{label} <span class="n">{seasonName(yr)}</span></p>
-          <p class="wv-big"><strong>{fmt(x.war)}</strong> <span>wins above replacement</span></p>
+          <p class="wv-big"><strong>{fmt(x.war)}</strong> <span class="term" tabindex="0" data-tip="Wins above replacement: how many wins he adds over a fill-in from outside the regular lineup.">WAR</span></p>
           <p class="ld-of"><span class="term" tabindex="0" data-tip={`Among every one of the ${x.of} ${who} who played ${yw}.`}>{ordinal(x.rank)} of {x.of} {who}</span> · <span class="term" tabindex="0" data-tip={`Likely range: 80% of the time his true figure would fall between ${fmt(x.lo)} and ${fmt(x.hi)}, given how sure we can be of his ratings.`}>likely {fmt(x.lo)} to {fmt(x.hi)}</span> · {x.gp} {x.gp === 1 ? 'game' : 'games'}</p>
           <div class="wv-lane" role="img" aria-label={`${fmt(x.war)} wins above replacement, ${ordinal(x.rank)} of ${x.of} ${who}`}>
             <span class="wv-line"></span>

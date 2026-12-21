@@ -67,7 +67,7 @@ const start = order[0];
                 <p class="ppx-rec"><strong>{t.pp_goals} for {n}</strong> <span>in {clock(t.sec)} on the power play</span></p>
                 <div class="ppx-lane" role="img" aria-label={`${xg(t.xg)} expected goals; a typical power play makes ${xg(t.typical)} in that time`}>
                   <span class="lane"><b style={`width:${atT(t.xg)}`}></b><em class="term" tabindex="0" style={`left:${atT(t.typical)}`} data-tip={typicalTip(t.typical, t.sec)}></em></span>
-                  <span class="ppx-xg"><strong>{xg(t.xg)}</strong> expected goals</span>
+                  <span class="ppx-xg"><strong>{xg(t.xg)}</strong> <span class="term" tabindex="0" data-tip="Expected goals: what the chances were worth.">xG</span></span>
                 </div>
                 <p class="ppx-shots"><strong>{t.sog}</strong> {t.sog === 1 ? 'shot' : 'shots'} on goal, <strong>{t.against.sog}</strong> given up shorthanded{t.against.goals > 0 && <> ({plural(t.against.goals, 'goal')})</>}</p>
               </>
@@ -85,9 +85,9 @@ const start = order[0];
         const opp = r.team === pp.away ? pp.home : pp.away;
         const mid = `ppm-${r.start}`;
         const lines: [string, string, string][] = [
-          ['Shots on goal', String(r.sog), String(r.against.sog)],
+          ['SOG', String(r.sog), String(r.against.sog)],
           ['All shots', String(r.att), String(r.against.att)],
-          ['Expected goals', xg(r.xg), xg(r.against.xg)],
+          ['xG', xg(r.xg), xg(r.against.xg)],
           ['Goals', String(r.scorers.length), String(r.against.scorers.length)],
         ];
         return (

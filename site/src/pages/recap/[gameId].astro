@@ -346,7 +346,7 @@ import GameSwitch from '../../components/GameSwitch.astro';
     <ul class="two gl">
       {r.goalies.map((g) => (
         <li class:list={['card', `t-${side(g.team)}`]}>
-          <div class="job-top"><span class="job-name"><i></i><PLink id={g.id} name={g.name} /></span><span class="gs"><strong>{sgn(g.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: the goals his shots were worth by this site’s model, minus the goals he let in. Positive is good.">goals saved above expected</span></span></div>
+          <div class="job-top"><span class="job-name"><i></i><PLink id={g.id} name={g.name} /></span><span class="gs"><strong>{sgn(g.gsax)}</strong> <span class="term" tabindex="0" data-tip="Goals saved above expected: the goals his shots were worth by this site’s model, minus the goals he let in. Positive is good.">GSAx</span></span></div>
           <p>{g.saves} saves on {g.shots} shots{g.sv !== null ? ` (${g.sv.toFixed(3).replace(/^0/, '')})` : ''} in {g.toi}{g.started ? '' : ' in relief'}. The shots were worth {g.xga.toFixed(1)} expected goals; he allowed {g.ga}.{g.high.shots > 0 ? ` Stopped ${g.high.shots - g.high.goals} of ${g.high.shots} high-danger shots.` : ''}</p>
         </li>
       ))}
