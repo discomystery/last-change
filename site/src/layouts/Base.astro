@@ -942,16 +942,16 @@ const teamInfo = Object.fromEntries(teamList.map((t) => [t.abbr, { c: teamPaint(
   .lcard .lc-shots { font: 400 12px var(--ui); color: var(--ink-3); margin-right: auto; }
   .lcard .lc-sc { font: 600 32px/1 var(--display); font-variation-settings: 'SOFT' 100; }
   .lcard .lc-sc.l { color: var(--ink-3); }
-  .lcard .lc-line { position: relative; height: 36px; margin-top: 4px; }
-  .lcard .lc-track, .lcard .lc-played { position: absolute; left: 0; top: 17px; height: 2px; background: var(--track); }
-  .lcard .lc-track { right: 0; }
+  :is(.lcard, .fx, .mini-fx) .lc-line { position: relative; height: 36px; margin-top: 4px; }
+  :is(.lcard, .fx, .mini-fx) .lc-track, .lcard .lc-played { position: absolute; left: 0; top: 17px; height: 2px; background: var(--track); }
+  :is(.lcard, .fx, .mini-fx) .lc-track { right: 0; }
   .lcard .lc-played { top: 16px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink-3) 45%, var(--track)); }
-  .lcard .lc-tick { position: absolute; top: 12px; width: 1px; height: 12px; background: color-mix(in oklab, var(--ink-3) 45%, var(--track)); }
+  :is(.lcard, .fx, .mini-fx) .lc-tick { position: absolute; top: 12px; width: 1px; height: 12px; background: color-mix(in oklab, var(--ink-3) 45%, var(--track)); }
   .lcard .lc-now { position: absolute; top: 11px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--live); }
-  .lcard .lc-goal { position: absolute; width: 11px; height: 11px; margin-left: -5.5px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--t, var(--ink)); background: var(--t, var(--ink)); top: 0; }
-  .lcard .lc-goal.home { top: 25px; }
-  .lcard .lc-goal.pp { background: var(--sheet); }
-  .lcard .lc-pers { display: flex; margin-top: -6px; font: 600 11px var(--ui); letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); }
+  :is(.lcard, .fx, .mini-fx) .lc-goal { position: absolute; width: 11px; height: 11px; margin-left: -5.5px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--t, var(--ink)); background: var(--t, var(--ink)); top: 0; }
+  :is(.lcard, .fx, .mini-fx) .lc-goal.home { top: 25px; }
+  :is(.lcard, .fx, .mini-fx) .lc-goal.pp { background: var(--sheet); }
+  :is(.lcard, .fx, .mini-fx) .lc-pers { display: flex; margin-top: -6px; font: 600 11px var(--ui); letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); }
   .lcard .lc-last { margin: 2px 0 0; font: 400 15px/1.45 var(--body); color: var(--ink-2); }
   .lcard .lc-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--track); padding-top: 10px; font: 500 12px var(--ui); color: var(--ink-3); }
   .lcard .lc-foot a { font: 600 13px var(--ui); color: var(--ink); text-decoration: none; }
