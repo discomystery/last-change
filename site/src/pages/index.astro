@@ -17,7 +17,8 @@ const base = import.meta.env.BASE_URL;
     </section>
 
     <section id="mine" hidden>
-      <p class="mine-meta" id="mine-eyebrow"></p>
+      <div class="sec-head band mine-head"><h2 id="mine-h"></h2><a class="mine-link" id="mine-link">Team page ›</a></div>
+      <p class="band-sub" id="mine-sub"></p>
       <div class="mine-live" id="mine-live" hidden></div>
       <div class="tickets" id="tickets"></div>
     </section>
@@ -467,11 +468,17 @@ const base = import.meta.env.BASE_URL;
         const t = byAbbr[me];
         const mine = games.filter((g) => g.home === me || g.away === me);
         let next = mine.find((g) => !g.final && g.t > new Date(now - 4 * 3600e3));
-        const eb = document.getElementById('mine-eyebrow');
-        const link = el('a', null, 'Team page');
-        link.href = `${base}team/${me}/`;
+        // The visitor's team heads its own band like every other section (KJ, 2026-12-21: the old one-line grey strip
+        // read like a stray menu): team name with its colour dot, the team page at the end of the rule, and the
+        // record and division place as the band's grey line, as "Last night" gives its date.
         const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
-        eb.replaceChildren(`${t.name} · ${t.w}-${t.l}-${t.otl}${t.div_rank ? ` · ${ord(t.div_rank)} in the ${t.division}` : ''} · `, link);
+        const dot = el('span', 'mine-dot');
+        dot.style.setProperty('--t', MC.c[me]);
+        document.getElementById('mine-h').replaceChildren(dot, t.name);
+        const link = document.getElementById('mine-link');
+        link.href = `${base}team/${me}/`;
+        link.setAttribute('aria-label', `${t.name} team page`);
+        document.getElementById('mine-sub').textContent = `${t.w}-${t.l}-${t.otl}${t.div_rank ? ` · ${ord(t.div_rank)} in the ${t.division}` : ''}`;
         const tickets = [];
         const last = [...mine].reverse().find((g) => g.final);
         if (last) {
@@ -520,7 +527,11 @@ const base = import.meta.env.BASE_URL;
 </script>
 
 <style is:global>
-  #home .mine-meta { font: 600 13px var(--ui); color: var(--ink-2); margin: 24px 0 10px; }
+  #home .mine-head { margin: 28px 0 6px; }
+  #home .mine-head h2 { display: flex; align-items: center; gap: 9px; }
+  #home .mine-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--t, var(--ink)); }
+  #home .mine-link { font: 600 14px var(--ui); color: var(--ink); text-decoration: none; white-space: nowrap; }
+  #home .mine-link:hover { text-decoration: underline; }
   #home .mine-live:not([hidden]) { display: grid; gap: 6px; margin-bottom: 14px; }
   .teamgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; margin-top: 22px; }
   .teamgrid li { display: flex; }
