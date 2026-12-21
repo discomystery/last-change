@@ -129,7 +129,7 @@ const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0
 const gModes = ['blend', 'season'] as const;
 
 const gSay: Record<string, (g: GMode) => string> = {
-  gsax: (g) => `${sgn(g.gsax)} goals saved above expected in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
+  gsax: (g) => `${sgn(g.gsax)} GSAx in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
   busy: (g) => `${g.sa60} shots faced per 60`,
   danger: (g) => (g.danger ? `the average shot he faces has a ${(100 * g.danger).toFixed(1)}% chance of going in` : '–'),

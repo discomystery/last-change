@@ -137,7 +137,7 @@ const g = isG ? (p.goalie as { name: string; blend: GMode; season: GMode | null 
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0/, ''));
 const gSay: Record<string, (x: GMode) => string> = {
-  gsax: (x) => `${sgn(x.gsax)} goals saved above expected in ${x.starts} ${x.starts === 1 ? 'start' : 'starts'}`,
+  gsax: (x) => `${sgn(x.gsax)} GSAx in ${x.starts} ${x.starts === 1 ? 'start' : 'starts'}`,
   rebounds: (x) => (x.reb == null ? '–' : `a rebound after ${x.reb} of every 100 saves, where the same saves usually give ${x.reb_exp}`),
   busy: (x) => `${x.sa60} shots faced per 60`,
   danger: (x) => (x.danger ? `the average shot he faces has a ${(100 * x.danger).toFixed(1)}% chance of going in` : '–'),
