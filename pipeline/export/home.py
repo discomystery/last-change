@@ -367,7 +367,19 @@ def coming_interest(g: dict, nm: Namer, div: dict[str, str], season: int, star_i
     paras = st.get("paras") or []
     return {"id": gid, "date": day, "start": g["start"], "away": away, "home": home, "venue": g.get("venue"), "score": score,
             "chips": chips, "note": note, "head": st.get("head"), "story": _sentences(" ".join(paras[:2]), 3) if paras else None,
-            "preview": bool(pv), "div": div.get(away) == div.get(home)}
+            "preview": bool(pv), "div": div.get(away) == div.get(home), "form": _form(pv)}
+
+
+def _form(pv: dict) -> dict | None:
+    """Each club's last ten results from the preview (games before the day only), for the game-to-watch card."""
+    out = {}
+    for t, f in (pv.get("lately") or {}).items():
+        games = f.get("games") or []
+        rec = f.get("record") or {}
+        if games:
+            out[t] = {"res": [[g["res"], g["opp"], g["home"], g["gf"], g["ga"], g.get("end", "REG")] for g in games],
+                      "rec": f"{rec.get('w', 0)}-{rec.get('l', 0)}-{rec.get('otl', 0)}"}
+    return out or None
 
 
 # --- leaders -------------------------------------------------------------------------------------------------------------

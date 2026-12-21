@@ -127,15 +127,21 @@ const base = import.meta.env.BASE_URL;
         m.append(ab(r.away, g), ...window.lcLive.middle({ sc: 'sc', dash: 'dash' }), ab(r.home, g));
         a.dataset.live = r.id;
       }
-      a.append(top, m);
-      if (r.head) a.append(el('h3', null, r.head));
-      if (r.story) a.append(el('p', 'story', r.story));
+      const body = el('div', 'feat-body');
+      body.append(top, m);
+      if (r.head) body.append(el('h3', null, r.head));
+      if (r.story) body.append(el('p', 'story', r.story));
       if (r.chips?.length) {
         const why = el('div', 'why');
         why.setAttribute('aria-label', 'Why we picked it');
         why.append(...r.chips.map((c) => el('span', 'chip phrase', c)));
-        a.append(why);
+        body.append(why);
       }
+      a.append(body);
+      // the panel beside the story on computers (hidden on phones)
+      const fx = el('div', 'fx');
+      if (kind === 'result' && !r.pending) { a.append(fx); a.classList.add('has-fx'); flowPanel(r, fx); }
+      else if (kind !== 'result' && r.form) { a.append(fx); a.classList.add('has-fx'); formPanel(r, fx); }
       const foot = el('div', 'feat-foot');
       foot.append(el('span', null, kind === 'result' ? (r.calls ?? '') : `${record(r.away)} · ${record(r.home)}`), el('span', 'go', kind === 'result' ? 'Post-game ›' : (r.preview ? 'Preview ›' : 'That day’s games ›')));
       a.append(foot);
@@ -143,34 +149,6 @@ const base = import.meta.env.BASE_URL;
       return a;
     };
 
-    // A condensed row: time (and the division tag) or the score, with a one-line note.
-    const row = (r, kind, me) => {
-      const g = { ...r, t: r.start ? new Date(r.start) : dateOf(r.date) };
-      const a = el('a', 'row');
-      if (kind !== 'result' && r.start) a.dataset.gameStart = r.start;
-      a.href = kind === 'result' ? (RECAP.has(r.id) ? `${base}recap/${r.id}/` : `${base}games/#${r.date}`) : (r.preview ? `${base}preview/${r.id}/` : `${base}games/#${r.date}`);
-      const m = el('span', 'm');
-      if (kind === 'result') {
-        const hw = r.hs > r.as;
-        const w = (side) => (side === 'home') === hw;
-        const sideAb = (x, side) => { const s = ab(x, g, `ab ${w(side) ? 'w' : 'l'}`); return s; };
-        m.append(sideAb(r.away, 'away'), el('span', `sc${w('away') ? '' : ' l'}`, String(r.as)), el('span', 'l', '–'), el('span', `sc${w('home') ? '' : ' l'}`, String(r.hs)), sideAb(r.home, 'home'));
-        if (r.end && r.end !== 'REG') m.append(el('span', 'end', r.end));
-        m.setAttribute('aria-label', `${r.away} ${r.as}, ${r.home} ${r.hs}`);
-        a.append(m);
-      } else {
-        const tm = el('span', 'time');
-        tm.append(el('span', 'lv-clock', time.format(g.t)));
-        const d = divTag(r, me);
-        if (d) tm.append(el('span', 'div chip', d));
-        m.append(ab(r.away, g), ...window.lcLive.middle({ at: 'at', sc: 'sc', dash: 'l' }), ab(r.home, g));
-        a.append(tm, m);
-        a.dataset.live = r.id;
-      }
-      a.append(el('span', 'tag', r.pending ? 'Still coming in' : (r.note ?? '')));
-      window.lcLive.paint(a);
-      return a;
-    };
     const card = (head, side, cls = 'card list') => {
       const d = el('div', cls);
       if (head) { const h = el('div', 'list-h'); h.append(el('span', 'box-h', head)); if (side) h.append(el('span', 'eyebrow', side)); d.append(h); }
@@ -178,37 +156,10 @@ const base = import.meta.env.BASE_URL;
     };
     const more = (text, href) => { const a = el('a', 'more', text); a.href = href; return a; };
 
-    // ---- Mock-up variants for the "every game's story" pitch (?v=a|b|c|d) ----
-    const V = new URLSearchParams(location.search).get('v');
     const hrefOf = (r, kind) => kind === 'result' ? (RECAP.has(r.id) ? `${base}recap/${r.id}/` : `${base}games/#${r.date}`) : (r.preview ? `${base}preview/${r.id}/` : `${base}games/#${r.date}`);
-    const deck = (rows, kind, me, first, rest, onMove) => {
-      const w = el('div', 'deck');
-      const track = el('div', 'deck-track');
-      track.append(...rows.map((r, i) => { const c = feature(r, kind, me, i ? rest : first); c.dataset.id = r.id; return c; }));
-      const nav = el('div', 'deck-nav');
-      const prev = el('button', 'deck-arrow', '‹'); prev.type = 'button'; prev.setAttribute('aria-label', 'Previous game');
-      const next = el('button', 'deck-arrow', '›'); next.type = 'button'; next.setAttribute('aria-label', 'Next game');
-      const count = el('span', 'deck-count');
-      const dots = el('span', 'deck-dots');
-      dots.append(...rows.map((_, i) => { const d = el('button', 'deck-dot'); d.type = 'button'; d.setAttribute('aria-label', `Game ${i + 1}`); d.onclick = () => go(i); return d; }));
-      nav.append(prev, dots, count, next);
-      w.append(track, nav);
-      let at = 0;
-      const step = () => track.children[1] ? track.children[1].offsetLeft - track.children[0].offsetLeft : track.clientWidth;
-      const go = (i) => track.scrollTo({ left: Math.max(0, Math.min(rows.length - 1, i)) * step(), behavior: 'smooth' });
-      prev.onclick = () => go(at - 1); next.onclick = () => go(at + 1);
-      const mark = () => {
-        at = Math.round(track.scrollLeft / step());
-        count.textContent = `${at + 1} of ${rows.length}`;
-        [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at));
-        prev.disabled = at === 0; next.disabled = at === rows.length - 1;
-        onMove?.(rows[at].id);
-      };
-      track.addEventListener('scroll', () => requestAnimationFrame(mark), { passive: true });
-      requestAnimationFrame(mark);
-      w.go = (id) => go(rows.findIndex((r) => r.id === id));
-      return w;
-    };
+
+    // Every other game as a story card in a row that scrolls sideways (KJ, 2026-12-21: every game's storyline, without
+    // a longer page). Arrows on computers; phones swipe, with the next card peeking in.
     const mini = (r, kind, me) => {
       const g = { ...r, t: r.start ? new Date(r.start) : dateOf(r.date) };
       const a = el('a', 'card mini');
@@ -218,78 +169,149 @@ const base = import.meta.env.BASE_URL;
         const hw = r.hs > r.as;
         m.append(ab(r.away, g, `ab${hw ? ' l' : ''}`), el('span', `sc${hw ? ' l' : ''}`, String(r.as)), el('span', 'dash', '–'), el('span', `sc${hw ? '' : ' l'}`, String(r.hs)), ab(r.home, g, `ab${hw ? '' : ' l'}`));
         if (r.end && r.end !== 'REG') m.append(el('span', 'end', r.end));
+        m.setAttribute('aria-label', `${r.away} ${r.as}, ${r.home} ${r.hs}`);
       } else {
-        const tm = el('span', 'mini-time'); tm.append(el('span', 'lv-clock', time.format(g.t)));
-        m.append(ab(r.away, g), el('span', 'at', 'at'), ab(r.home, g), tm);
+        m.append(ab(r.away, g), ...window.lcLive.middle({ at: 'at', sc: 'sc', dash: 'dash' }), ab(r.home, g));
+        const tm = el('span', 'end');
+        tm.append(el('span', 'lv-clock', time.format(g.t)));
+        const d = divTag(r, me);
+        if (d) tm.prepend(el('span', 'div chip', d));
+        m.append(tm);
+        a.dataset.live = r.id;
+        if (r.start) a.dataset.gameStart = r.start;
       }
       a.append(m);
-      if (r.head) a.append(el('h4', null, r.head));
-      if (r.story) a.append(el('p', 'mini-story', r.story));
-      a.append(el('span', 'mini-go', kind === 'result' ? 'Post-game ›' : 'Preview ›'));
+      if (r.pending) a.append(el('h4', null, 'Still coming in'), el('p', 'mini-story', 'The league is still filling in this game’s details. Its story follows once they’re in.'));
+      else if (r.head) a.append(el('h4', null, r.head));
+      else if (r.note) a.append(el('h4', null, r.note));
+      if (!r.pending && r.story) a.append(el('p', 'mini-story', r.story));
+      a.append(el('span', 'mini-go', kind === 'result' ? (RECAP.has(r.id) ? 'Post-game ›' : 'That day’s games ›') : (r.preview ? 'Preview ›' : 'That day’s games ›')));
+      window.lcLive.paint(a);
       return a;
     };
-    const variant = (split, top, ranked, kind, me, allHref, allText, listHead, first, rest) => {
-      const others = ranked.filter((r) => r !== top);
-      const order = [top, ...others];
-      if (V === 'a') {
-        const list = card(listHead, 'Most interesting first');
-        order.forEach((r) => { const x = row(r, kind, me); x.dataset.id = r.id; list.append(x); });
-        list.append(more(allText, allHref));
-        const d = deck(order, kind, me, first, rest, (id) => list.querySelectorAll('.row').forEach((x) => x.classList.toggle('on', x.dataset.id === String(id))));
-        split.replaceChildren(d, list);
-      } else if (V === 'b') {
-        const side = () => getComputedStyle(split).gridTemplateColumns.split(' ').length > 1;
-        let feat = feature(top, kind, me, first);
-        const list = card(listHead, 'Tap a game to read its story');
-        list.classList.add('pickable');
-        order.forEach((r, i) => {
-          const x = row(r, kind, me);
-          if (!i) x.classList.add('on');
-          x.addEventListener('click', (e) => {
-            e.preventDefault();
-            if (side()) {
-              const f = feature(r, kind, me, r === top ? first : rest);
-              feat.replaceWith(f); feat = f;
-              list.querySelectorAll('.row').forEach((y) => y.classList.toggle('on', y === x));
-            } else {
-              const open = x.nextElementSibling?.classList.contains('acc');
-              list.querySelectorAll('.acc').forEach((y) => y.remove());
-              list.querySelectorAll('.row').forEach((y) => y.classList.remove('on'));
-              if (open) return;
-              x.classList.add('on');
-              const p = el('div', 'acc');
-              if (r.head) p.append(el('h4', null, r.head));
-              if (r.story) p.append(el('p', null, r.story));
-              const go = el('a', 'go', kind === 'result' ? 'Post-game ›' : 'Preview ›'); go.href = hrefOf(r, kind);
-              p.append(go);
-              x.after(p);
-            }
-          });
-          list.append(x);
-        });
-        list.append(more(allText, allHref));
-        split.replaceChildren(feat, list);
-        split.classList.add('b-phone');
-      } else if (V === 'c') {
-        const strip = el('div', 'strip-wrap');
-        const h = el('div', 'list-h strip-h'); h.append(el('span', 'box-h', listHead), el('span', 'eyebrow', 'Swipe for more ›'));
-        const s = el('div', 'strip');
-        s.append(...others.map((r) => mini(r, kind, me)));
-        const all = more(allText, allHref);
-        strip.append(h, s, all);
-        split.replaceChildren(feature(top, kind, me, first), strip);
-        split.classList.add('c-split');
-      } else if (V === 'd') {
-        const list = card(listHead, 'Most interesting first');
-        list.classList.add('heads');
-        others.forEach((r) => {
-          const x = row(r, kind, me);
-          if (r.head) { x.querySelector('.tag').remove(); x.append(el('span', 'hl', r.head)); }
-          list.append(x);
-        });
-        list.append(more(allText, allHref));
-        split.replaceChildren(feature(top, kind, me, first), list);
+    const strip = (head, side, rows, kind, me, links) => {
+      const w = el('div', 'strip-wrap');
+      const h = el('div', 'strip-h');
+      const title = el('span', 'box-h', head);
+      const right = el('span', 'strip-nav');
+      const prev = el('button', 'strip-arrow', '‹'), next = el('button', 'strip-arrow', '›');
+      prev.type = next.type = 'button';
+      prev.setAttribute('aria-label', 'Earlier games in the list'); next.setAttribute('aria-label', 'More games');
+      right.append(el('span', 'eyebrow strip-side', side ?? ''), prev, next);
+      h.append(title, right);
+      const s = el('div', 'strip');
+      s.setAttribute('aria-label', head);
+      s.append(...rows.map((r) => mini(r, kind, me)));
+      const step = () => (s.children[1] ? s.children[1].offsetLeft - s.children[0].offsetLeft : s.clientWidth) * Math.max(1, Math.floor(s.clientWidth / ((s.children[0]?.offsetWidth ?? 1) + 14)));
+      const go = (d) => s.scrollBy({ left: d * step(), behavior: document.documentElement.classList.contains('motion') ? 'smooth' : 'auto' });
+      prev.onclick = () => go(-1); next.onclick = () => go(1);
+      const mark = () => {
+        const max = s.scrollWidth - s.clientWidth;
+        prev.disabled = s.scrollLeft <= 2; next.disabled = s.scrollLeft >= max - 2;
+        right.classList.toggle('none', max <= 2);
+      };
+      s.addEventListener('scroll', () => requestAnimationFrame(mark), { passive: true });
+      s.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); } });
+      new ResizeObserver(mark).observe(s);
+      const foot = el('div', 'strip-foot');
+      foot.append(...links.map(([t, href]) => more(t, href)));
+      w.append(h, s, foot);
+      return w;
+    };
+
+    // Beside the game of the night on computers: when the goals came (the live card's goal line) and where the shots and
+    // goals came from (the post-game rink, goals ringed), drawn from the post-game flow file once the card is on screen.
+    const SVGNS = 'http://www.w3.org/2000/svg';
+    const sv = (tag, at, parent) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(at)) n.setAttribute(k, v); parent?.append(n); return n; };
+    const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const perOf = (t) => (t < 3600 ? ['1st', '2nd', '3rd'][Math.floor(t / 1200)] : 'overtime');
+    const flowPanel = (r, fx) => {
+      const g = { away: r.away, home: r.home };
+      const C = [colourOf(r.away, g) ?? 'var(--ink)', colourOf(r.home, g) ?? 'var(--ink)'];
+      get(`flow/${r.id}`).then((f) => {
+        if (!f?.shots?.length) { fx.parentElement?.classList.remove('has-fx'); fx.remove(); return; }
+        const nm = new Map([...(f.players ?? []), ...(f.goalies ?? [])].map((p) => [p.id, p.n]));
+        const goals = f.shots.filter((s) => s[3]);
+        const len = Math.max(3600, f.len ?? 3600);
+        const pct = (sec) => `${((Math.min(sec, len) / len) * 100).toFixed(2)}%`;
+        // when the goals came: visitors above the line, the home team below, power-play goals hollow
+        const sec1 = el('div', 'fx-sec');
+        sec1.append(el('span', 'mini-h', 'When the goals came'));
+        const line = el('div', 'lc-line');
+        line.setAttribute('role', 'img');
+        line.setAttribute('aria-label', `Goals: ${goals.map((s) => `${s[1] ? r.home : r.away} ${perOf(s[0])} ${mmss(s[0] % 1200)}`).join(', ') || 'none'}`);
+        line.append(el('span', 'lc-track'));
+        for (let b = 1200; b < len; b += 1200) { const t = el('span', 'lc-tick'); t.style.left = pct(b); line.append(t); }
+        for (const s of goals) {
+          const pp = s[8] === 1 || (s[8] == null && (f.pp ?? []).some(([h, a, b]) => h === s[1] && s[0] >= a && s[0] <= b));
+          const d = el('span', `lc-goal ${s[1] ? 'home' : 'away'}${pp ? ' pp' : ''}`);
+          d.style.left = pct(s[0]);
+          d.style.setProperty('--t', C[s[1]]);
+          const team = s[1] ? r.home : r.away;
+          d.dataset.tip = `${nm.get(s[6]) ?? 'Goal'}, ${team}, ${s[0] >= 3600 ? 'overtime' : perOf(s[0])} ${mmss(s[0] >= 3600 ? s[0] - 3600 : s[0] % 1200)}${pp ? ' (power play)' : ''}`;
+          line.append(d);
+        }
+        const pers = el('div', 'lc-pers');
+        ['1st', '2nd', '3rd', ...(len > 3600 ? ['OT'] : [])].forEach((t) => { const p = el('span', null, t); p.style.width = pct(t === 'OT' ? len - 3600 : 1200); pers.append(p); });
+        sec1.append(line, pers);
+        // where they came from: home shots attack the right-hand net, visitors' the left (as on the post-game rink)
+        const sec2 = el('div', 'fx-sec');
+        sec2.append(el('span', 'mini-h', 'Where the chances came from'));
+        const svg = sv('svg', { viewBox: '-101 -43.5 202 87', class: 'fx-rink', role: 'img', 'aria-label': `Shot map: ${r.away} shooting at the left net, ${r.home} at the right. Bigger dots were better chances; goals are ringed.` });
+        const RINK = 'M-72 -42.5H72A28 28 0 0 1 100 -14.5V14.5A28 28 0 0 1 72 42.5H-72A28 28 0 0 1 -100 14.5V-14.5A28 28 0 0 1 -72 -42.5Z';
+        sv('path', { d: RINK, fill: 'var(--sheet)' }, svg);
+        const thin = { fill: 'none', stroke: 'var(--line-red)', 'stroke-width': 0.6 };
+        for (const sd of [-1, 1]) {
+          sv('line', { x1: 89 * sd, x2: 89 * sd, y1: -41, y2: 41, ...thin }, svg);
+          sv('path', { d: `M${89 * sd} -4 H${84.5 * sd} V4 H${89 * sd}`, fill: 'var(--line-blue)', 'fill-opacity': 0.3, stroke: 'none' }, svg);
+          sv('line', { x1: 25 * sd, x2: 25 * sd, y1: -42.5, y2: 42.5, stroke: 'var(--line-blue)', 'stroke-width': 2 }, svg);
+          for (const cy of [-22, 22]) sv('circle', { cx: 69 * sd, cy, r: 15, ...thin }, svg);
+        }
+        sv('line', { x1: 0, x2: 0, y1: -42.5, y2: 42.5, stroke: 'var(--line-red)', 'stroke-width': 2 }, svg);
+        sv('circle', { cx: 0, cy: 0, r: 15, fill: 'none', stroke: 'var(--line-blue)', 'stroke-width': 0.6 }, svg);
+        const at = (h, x, y) => [h ? x : -x, h ? -y : y];
+        const dots = sv('g', {}, svg);
+        for (const s of [...f.shots].sort((a, b) => a[3] - b[3])) {
+          if (s[4] == null || s[7]) continue;  // no spot, or an empty net
+          const [x, y] = at(s[1], s[4], s[5]);
+          const c = sv('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (s[3] ? Math.max(3.4, 1.1 + Math.sqrt(s[2]) * 5.2) : 1.1 + Math.sqrt(s[2]) * 5.2).toFixed(1) }, dots);
+          c.style.fill = C[s[1]];
+          c.style.fillOpacity = s[3] ? 0.25 : 0.55;
+          if (s[3]) { c.style.stroke = C[s[1]]; c.style.strokeWidth = 2; }
+        }
+        sv('path', { d: RINK, fill: 'none', stroke: 'var(--ink-3)', 'stroke-width': 0.9 }, svg);
+        const key = el('p', 'fx-key');
+        const sw = (a, c) => { const s = el('span', 'fx-sw'); s.style.setProperty('--t', c); s.append(el('i'), a); return s; };
+        key.append(sw(`${r.away} shots`, C[0]), sw(`${r.home} shots`, C[1]), el('span', 'fx-note', 'Bigger dots, better chances. Goals ringed.'));
+        sec2.append(svg, key);
+        fx.replaceChildren(sec1, sec2);
+      });
+    };
+    // Beside the game to watch: both clubs' last ten results, from the preview.
+    const formPanel = (r, fx) => {
+      const g = { away: r.away, home: r.home };
+      const said = { W: 'won', L: 'lost', OT: 'lost' };
+      const sec = el('div', 'fx-sec');
+      sec.append(el('span', 'mini-h', 'Last ten games'));
+      for (const a of [r.away, r.home]) {
+        const f = r.form?.[a];
+        if (!f) continue;
+        const rowEl = el('div', 'fm');
+        rowEl.style.setProperty('--team', colourOf(a, g) ?? 'var(--ink)');
+        const nmEl = el('p', 'fm-h');
+        nmEl.append(ab(a, g), el('span', 'fm-nick', byAbbr[a]?.nick ?? ''), el('strong', 'fm-rec', f.rec));
+        const ol = el('ol', 'fm-games');
+        ol.setAttribute('aria-label', `${byAbbr[a]?.nick ?? a} results, oldest first`);
+        for (const [res, opp, home, gf, ga, end] of f.res) {
+          const li = el('li', `r-${res.toLowerCase()}`, res === 'OT' ? (end === 'SO' ? 'SO' : 'OT') : res);
+          li.dataset.tip = `${home ? 'vs' : 'at'} ${opp}: ${said[res]} ${gf}–${ga}${end !== 'REG' ? ` in ${end === 'OT' ? 'overtime' : 'a shootout'}` : ''}`;
+          ol.append(li);
+        }
+        rowEl.append(nmEl, ol);
+        sec.append(rowEl);
       }
+      if (sec.children.length < 3) { fx.parentElement?.classList.remove('has-fx'); fx.remove(); return; }
+      fx.replaceChildren(sec);
     };
 
     // Last night: the latest game day before today wherever the visitor is (the day turns over at 3 AM, window.lcDay).
@@ -308,16 +330,14 @@ const base = import.meta.env.BASE_URL;
       document.getElementById('night-sub').textContent = `${day.format(dateOf(b.date))} · ${plural(b.games, 'game')}`;
       const ranked = rank(b.rows, me);
       const top = ranked.find((r) => r.away !== me && r.home !== me && !r.pending) ?? ranked[0];
-      const split = document.getElementById('night-split');
-      if (V) { variant(split, top, ranked, 'result', me, `${base}games/#${b.date}`, `All ${b.games} results ›`, 'Other results', 'Game of the night', 'Last night'); return; }
-      const list = card('Other results', 'Most interesting first');
-      ranked.filter((r) => r !== top).slice(0, 6).forEach((r) => list.append(row(r, 'result', me)));
-      list.append(more(`All ${b.games} results ›`, `${base}games/#${b.date}`));
-      split.replaceChildren(feature(top, 'result', me), list);
+      const rest = ranked.filter((r) => r !== top);
+      const kids = [feature(top, 'result', me)];
+      if (rest.length) kids.push(strip('Other results', 'Most interesting first', rest, 'result', me, [[`All ${b.games} results ›`, `${base}games/#${b.date}`]]));
+      document.getElementById('night-split').replaceChildren(...kids);
     };
 
-    // Today: tonight's games first; tomorrow only fills room left beside the game to watch, else it's a one-line button.
-    let fill = () => {};
+    // Today: the game to watch, then the rest of tonight as story cards. A light night (three games or fewer) adds the
+    // next day's games as a second row; otherwise the next day is a link.
     const renderToday = (me) => {
       const today = window.lcDay();
       const blocks = (home?.coming ?? []).filter((b) => b.rows.length);
@@ -331,50 +351,15 @@ const base = import.meta.env.BASE_URL;
       const ranked = rank(tn.rows, me);
       const top = ranked.find((r) => r.away !== me && r.home !== me) ?? ranked[0];
       const rest = ranked.filter((r) => r !== top);
-      const split = document.getElementById('today-split');
-      if (V) { fill = () => {}; variant(split, top, ranked, 'coming', me, `${base}games/#${tn.date}`, `All ${tn.games} of tonight’s games ›`, tn.date === today ? 'Also tonight' : 'Also that day', 'Game to watch', tn.date === today ? 'Tonight' : 'That day'); return; }
-      const feat = feature(top, 'coming', me);
-      const lists = el('div', 'stack');
-      split.replaceChildren(feat, lists);
-      const tmRanked = tm ? rank(tm.rows, me) : [];
       const tmLabel = tm ? (tm.date === window.lcDay(1) ? 'Tomorrow' : day.format(dateOf(tm.date)).split(',')[0]) : null;
-      const tmAll = tm ? `All of ${tmLabel === 'Tomorrow' ? 'tomorrow’s' : `${tmLabel}’s`} games ›` : null;
-      fill = () => {
-        const side = getComputedStyle(split).gridTemplateColumns.split(' ').length > 1;
-        const room = side ? feat.offsetHeight : Infinity;
-        lists.replaceChildren();
-        const tnCard = card(rest.length ? (tn.date === today ? 'Also tonight' : 'Also that day') : null);
-        if (rest.length) lists.append(tnCard);
-        const tmBtn = card(null, null, 'card list btn-card');
-        if (tm) { tmBtn.append(more(tmAll, `${base}games/#${tm.date}`)); lists.append(tmBtn); }
-        const cap = side ? Infinity : 5;
-        let shown = 0;
-        for (const r of rest) {
-          if (shown >= cap) break;
-          tnCard.append(row(r, 'coming', me));
-          if (lists.offsetHeight > room) { tnCard.lastElementChild.remove(); break; }
-          shown++;
-        }
-        if (shown < rest.length) {
-          tnCard.append(more(`All ${tn.games} of ${tn.date === today ? 'tonight’s' : 'that day’s'} games ›`, `${base}games/#${tn.date}`));
-          if (lists.offsetHeight > room && shown) tnCard.querySelectorAll('.row')[shown - 1].remove();
-          return;
-        }
-        if (!tm) return;
-        // Everything tonight fits: give the next day's best games the room left, if at least one fits.
-        const tmCard = card(tmLabel, `${day.format(dateOf(tm.date))} · ${plural(tm.games, 'game')}`);
-        tmCard.append(more(tmAll, `${base}games/#${tm.date}`));
-        tmBtn.replaceWith(tmCard);
-        let added = 0;
-        for (const r of tmRanked) {
-          if (!side && added >= 3) break;
-          tmCard.lastElementChild.before(row(r, 'coming', me));
-          if (lists.offsetHeight > room) { tmCard.querySelectorAll('.row')[added].remove(); break; }
-          added++;
-        }
-        if (!added) tmCard.replaceWith(tmBtn);
-      };
-      fill();
+      const tmAll = tm ? [`All of ${tmLabel === 'Tomorrow' ? 'tomorrow’s' : `${tmLabel}’s`} games ›`, `${base}games/#${tm.date}`] : null;
+      const tnAll = [`All ${tn.games} of ${tn.date === today ? 'tonight’s' : 'that day’s'} games ›`, `${base}games/#${tn.date}`];
+      const both = tm && rest.length <= 2;
+      const kids = [feature(top, 'coming', me)];
+      if (rest.length) kids.push(strip(tn.date === today ? 'Also tonight' : 'Also that day', 'Most interesting first', rest, 'coming', me, both || !tm ? [tnAll] : [tnAll, tmAll]));
+      if (both) kids.push(strip(tmLabel, `${day.format(dateOf(tm.date))} · ${plural(tm.games, 'game')}`, rank(tm.rows, me), 'coming', me, [tmAll]));
+      else if (tm && !rest.length) { const c = card(null, null, 'card list btn-card'); c.append(more(...tmAll)); kids.push(c); }
+      document.getElementById('today-split').replaceChildren(...kids);
     };
 
     // On now: a small tile for every game being played (the visitor's own game is in the tickets above), their division
@@ -531,10 +516,6 @@ const base = import.meta.env.BASE_URL;
       const k = kindOf();
       if (k !== mineKind) { mineKind = k; render(); } else renderOnNow(window.lcPrefs.get('team'));
     });
-    // Phones fire resize as the address bar slides away while scrolling: refill only when the width changes.
-    let fillW = innerWidth;
-    addEventListener('resize', () => { if (innerWidth !== fillW) { fillW = innerWidth; fill(); } });
-    document.fonts?.ready.then(() => fill());
   })();
 </script>
 
@@ -563,11 +544,10 @@ const base = import.meta.env.BASE_URL;
   @media (max-width: 719px) { #home .sec-head.band { margin-top: 40px; } }
   #home .ab { font: 700 1em/1 var(--ui); letter-spacing: -0.03em; color: var(--t, var(--ink)); }
 
-  /* A featured game beside a condensed list */
+  /* The featured game, then the rest of the day's games */
   #home .split { display: grid; grid-template-columns: 1fr; gap: 18px; align-items: start; }
-  @media (min-width: 900px) { #home .split { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); } }
+  #home a.feat:hover { border-color: var(--ink-3); }
   #home .feat { padding: 22px 24px 20px; display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: var(--ink); }
-  #home a.feat:hover, #home a.row:hover { border-color: var(--ink-3); }
   #home .feat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   #home .feat-m { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; font-size: 44px; }
   #home .feat-m .sc { font: 600 1em/1 var(--display); font-variation-settings: 'SOFT' 100; }
@@ -581,23 +561,10 @@ const base = import.meta.env.BASE_URL;
   #home .feat-foot .go { font: 600 14px var(--ui); color: var(--ink); }
   @media (max-width: 719px) { #home .feat-m { font-size: 34px; } #home .feat h3 { font-size: 22px; } #home .feat { padding: 18px; } }
 
-  #home .stack { display: grid; gap: 18px; align-content: start; }
   #home .list { padding: 6px 0; }
   #home .btn-card { padding: 0; }
   #home .btn-card .more { border-top: 0; padding: 14px 18px; }
   #home .list-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 18px 6px; }
-  #home .row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; align-items: baseline; padding: 9px 18px; border-top: 1px solid var(--rule); text-decoration: none; color: var(--ink); }
-  #home .row:hover { background: color-mix(in srgb, var(--track) 55%, transparent); }
-  #home .row .m { grid-column: 1; grid-row: 2; font-size: 17px; display: flex; gap: 7px; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  #home .row > .m:first-child { grid-row: 1 / span 2; }
-  #home .row .m .sc { font: 700 17px var(--ui); color: var(--ink); }
-  #home .row .m .w { font-weight: 700; }
-  #home .row .m .l { color: var(--ink-3); font-weight: 500; }
-  #home .row .m .end { font: 600 11px var(--ui); color: var(--ink-3); letter-spacing: 0.05em; }
-  #home .row .m .at { font: italic 500 14px var(--body); color: var(--ink-3); }
-  #home .row .time { grid-column: 1; grid-row: 1; font: 600 12px var(--ui); color: var(--ink-3); letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-  #home .row .tag { grid-column: 2; grid-row: 1 / span 2; align-self: end; font: 400 13.5px/1.35 var(--ui); color: var(--ink-2); text-align: right; min-width: 0; text-wrap: balance; }
-  @media (max-width: 719px) { #home .row { padding: 9px 14px; gap: 2px 10px; } #home .row .tag { font-size: 13px; } }
   #home .more { display: block; padding: 11px 18px 8px; border-top: 1px solid var(--rule); font: 600 14px var(--ui); text-decoration: none; color: var(--ink); }
   #home .more:hover { text-decoration: underline; }
   #home .lv-tiles .more { border: 0; align-self: center; flex: 0 0 auto; white-space: nowrap; }
@@ -631,41 +598,54 @@ const base = import.meta.env.BASE_URL;
   #home .dyn h3 { font: 600 22px/1.2 var(--display); font-variation-settings: 'SOFT' 100; margin: 6px 0 4px; text-wrap: balance; }
   #home .dyn p.so-sub { font: 400 15px/1.5 var(--body); color: var(--ink-2); }
 
-  /* ---- pitch variants ---- */
-  #home .deck { min-width: 0; }
-  #home .deck-track { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
-  #home .deck-track::-webkit-scrollbar { display: none; }
-  #home .deck-track > .feat { flex: 0 0 100%; scroll-snap-align: start; }
-  #home .deck-track > .feat .feat-foot { margin-top: auto; }
-  #home .deck-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; font: 600 13px var(--ui); color: var(--ink-3); }
-  #home .deck-arrow { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: 500 22px/1 var(--ui); cursor: pointer; }
-  #home .deck-arrow:disabled { opacity: 0.35; cursor: default; }
-  #home .deck-dots { display: flex; gap: 6px; }
-  #home .deck-dot { width: 7px; height: 7px; border-radius: 50%; border: 0; padding: 0; background: var(--track); cursor: pointer; }
-  #home .deck-dot.on { background: var(--ink); }
-  #home .deck-count { font-variant-numeric: tabular-nums; min-width: 6ch; text-align: center; }
-  @media (max-width: 719px) { #home .deck-track > .feat { flex-basis: 88%; } #home .deck-count { display: none; } }
-  #home .row.on { background: color-mix(in srgb, var(--track) 80%, transparent); }
-  #home .pickable .row { cursor: pointer; }
-  #home .acc { padding: 4px 14px 14px; display: grid; gap: 6px; background: color-mix(in srgb, var(--track) 70%, transparent); }
-  #home .acc h4 { font: 600 18px/1.2 var(--display); font-variation-settings: 'SOFT' 100; }
-  #home .acc p { font: 400 14.5px/1.5 var(--body); color: var(--ink-2); }
-  #home .acc .go { font: 600 14px var(--ui); color: var(--ink); text-decoration: none; justify-self: end; }
-  #home .c-split { grid-template-columns: 1fr !important; }
-  #home .strip-wrap { min-width: 0; }
-  #home .strip-h { padding: 0 2px 8px; }
-  #home .strip { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; scrollbar-width: thin; }
-  #home .mini { flex: 0 0 min(300px, 78%); scroll-snap-align: start; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--ink); }
-  #home .mini-m { display: flex; align-items: baseline; gap: 6px; font-size: 20px; white-space: nowrap; }
+  /* The rest of the games as story cards in a sideways row: a computer shows three and a bit, a phone one and a peek. */
+  #home .strip-wrap { min-width: 0; display: grid; gap: 10px; }
+  #home .strip-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 2px; }
+  #home .strip-nav { display: flex; align-items: center; gap: 8px; }
+  #home .strip-nav.none .strip-arrow { display: none; }
+  #home .strip-arrow { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: 500 20px/1 var(--ui); cursor: pointer; display: grid; place-items: center; padding: 0 0 2px; }
+  #home .strip-arrow:hover:not(:disabled) { border-color: var(--ink-3); }
+  #home .strip-arrow:disabled { opacity: 0.35; cursor: default; }
+  #home .strip { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 2px; padding: 2px 2px 8px; margin: -2px -2px 0; scrollbar-width: thin; overscroll-behavior-x: contain; }
+  #home .mini { flex: 0 0 min(300px, 84%); scroll-snap-align: start; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--ink); }
+  #home a.mini:hover { border-color: var(--ink-3); }
+  #home .mini-m { display: flex; align-items: baseline; gap: 6px; font-size: 20px; white-space: nowrap; margin: 0; font-variant-numeric: tabular-nums; }
   #home .mini-m .sc { font: 700 20px var(--ui); }
-  #home .mini-m .l { color: var(--ink-3); font-weight: 500; }
-  #home .mini-m .ab.l { opacity: 0.65; }
+  #home .mini-m .sc.l { color: var(--ink-3); font-weight: 500; }
+  #home .mini-m .ab.l { opacity: 0.7; }
   #home .mini-m .dash { color: var(--ink-3); }
-  #home .mini-m .end, #home .mini-time { font: 600 11px var(--ui); color: var(--ink-3); letter-spacing: 0.05em; margin-left: auto; }
   #home .mini-m .at { font: italic 500 14px var(--body); color: var(--ink-3); }
-  #home .mini h4 { font: 600 18px/1.2 var(--display); font-variation-settings: 'SOFT' 100; text-wrap: balance; }
-  #home .mini-story { font: 400 14px/1.5 var(--body); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-  #home .mini-go { margin-top: auto; font: 600 13px var(--ui); align-self: end; }
-  #home .strip-wrap .more { border-top: 0; padding: 8px 2px; }
-  #home .heads .row .hl { grid-column: 1 / -1; grid-row: 3; font: 500 15px/1.35 var(--body); color: var(--ink-2); margin-top: 4px; }
+  #home .mini-m .end { display: flex; align-items: center; gap: 6px; font: 600 11px var(--ui); color: var(--ink-3); letter-spacing: 0.05em; margin-left: auto; }
+  #home .mini h4 { font: 600 18px/1.2 var(--display); font-variation-settings: 'SOFT' 100; text-wrap: balance; margin: 0; }
+  #home .mini-story { font: 400 14px/1.5 var(--body); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
+  #home .mini-go { margin-top: auto; padding-top: 4px; font: 600 13px var(--ui); align-self: end; }
+  #home .strip-foot { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  #home .strip-foot .more { border-top: 0; padding: 2px 2px; }
+  @media (max-width: 719px) { #home .strip-side { display: none; } #home .strip-arrow { display: none; } }
+  @media (hover: none) and (pointer: coarse) { #home .strip-arrow { display: none; } }
+
+  /* Beside the featured game's story on computers: the goal line and shot map, or both clubs' last ten games. */
+  #home .feat-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  #home .fx { display: none; }
+  @media (min-width: 900px) {
+    #home .feat.has-fx { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 40px; row-gap: 12px; }
+    #home .feat.has-fx .feat-foot { grid-column: 1 / -1; }
+    #home .feat.has-fx .fx { display: flex; flex-direction: column; gap: 22px; padding-left: 40px; border-left: 1px solid var(--rule); min-width: 0; }
+    #home .fx:empty { min-height: 260px; }
+  }
+  #home .fx-sec { display: flex; flex-direction: column; gap: 8px; }
+  #home .fx-rink { width: 100%; height: auto; display: block; }
+  #home .fx-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 500 12px var(--ui); color: var(--ink-3); margin: 0; }
+  #home .fx-sw { display: inline-flex; align-items: center; gap: 5px; }
+  #home .fx-sw i { width: 8px; height: 8px; border-radius: 50%; background: var(--t); opacity: 0.75; }
+  #home .fm { display: grid; gap: 6px; padding: 8px 0; }
+  #home .fm + .fm { border-top: 1px solid var(--rule); }
+  #home .fm-h { display: flex; align-items: baseline; gap: 8px; margin: 0; font: 400 14px var(--ui); color: var(--ink-2); }
+  #home .fm-h .ab { font-size: 18px; }
+  #home .fm-rec { margin-left: auto; font: 700 15px var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; }
+  #home .fm-games { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0; }
+  #home .fm-games li { flex: 1 1 0; max-width: 34px; height: 24px; border-radius: 6px; display: grid; place-items: center; font: 700 11px var(--ui); letter-spacing: 0.02em; cursor: default; }
+  #home .fm-games .r-w { background: var(--team); color: var(--sheet); }
+  #home .fm-games .r-ot { box-shadow: inset 0 0 0 1.5px var(--team); color: var(--team); }
+  #home .fm-games .r-l { background: var(--track); color: var(--ink-3); }
 </style>
