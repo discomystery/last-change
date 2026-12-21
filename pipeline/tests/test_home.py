@@ -16,3 +16,11 @@ def test_blown_lead():
     goals = [g(1, 0), g(2, 0), g(2, 1), g(2, 2), g(3, 2)]
     assert home._blown(goals, True) == "2-0"
     assert home._blown(goals[:3] + [g(3, 1)], True) is None
+
+
+def test_rematch_names_late_rounds():
+    from pipeline.export.home import _rematch, NOTE_MAX
+    w, chip, note = _rematch({"round": "Stanley Cup Final"}, 12)
+    assert (w, chip) == (16, "Stanley Cup Final rematch") and len(note[0]) <= NOTE_MAX
+    assert _rematch({"round": "conference final"}, 8)[1:] == ("Conference final rematch", "Conference final rematch")
+    assert _rematch({"round": "first round"}, 8) == (8, "Playoff rematch", "Playoff rematch")

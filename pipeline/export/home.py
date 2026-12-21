@@ -87,6 +87,17 @@ def _pick(parts: list[tuple[float, str | None, str | tuple[str, ...] | None]]) -
     return round(sum(p[0] for p in parts)), chips, note
 
 
+def _rematch(sr: dict | None, weight: float) -> tuple[float, str, str | tuple[str, ...]]:
+    """The playoff-rematch part, naming the round when it was a late one (KJ, 2026-12-21: CAR-VGK is a Cup Final
+    rematch, which says more than "playoff rematch"); later rounds weigh a little more."""
+    rnd = (sr or {}).get("round")
+    if rnd == "Stanley Cup Final":
+        return weight + 4, "Stanley Cup Final rematch", ("Stanley Cup Final rematch", "Cup Final rematch")
+    if rnd == "conference final":
+        return weight + 2, "Conference final rematch", "Conference final rematch"
+    return weight, "Playoff rematch", "Playoff rematch"
+
+
 def _rivals(a: str, b: str, season: int, div: dict[str, str]) -> list[tuple[float, str | None, str | None]]:
     out = []
     if div.get(a) and div.get(a) == div.get(b):
@@ -95,7 +106,7 @@ def _rivals(a: str, b: str, season: int, div: dict[str, str]) -> list[tuple[floa
         out.append((4, "Regional rivals", None))
     sr = storylines.playoff_series(a, b, season)
     if sr:
-        out.append((12 if sr["games"] >= 6 else 8, "Playoff rematch", "Playoff rematch"))
+        out.append(_rematch(sr, 12 if sr["games"] >= 6 else 8))
     return out
 
 
@@ -317,7 +328,7 @@ def coming_interest(g: dict, nm: Namer, div: dict[str, str], season: int, star_i
         elif tag == "In net":
             parts.append((10, "A goaltending question", f"{nm.poss(next((t for t in (away, home) if nm.nick(t) in i['text']), away))} goalie question"))
         elif tag == "Rematch":
-            parts.append((14 if sc >= 79 else 10, "Playoff rematch", "Playoff rematch"))
+            parts.append(_rematch(storylines.playoff_series(away, home, season), 14 if sc >= 79 else 10))
         elif tag == "Old team" and sc >= 80 and pid:  # the first meeting since he left; 85+ = 150+ games with them
             back = cur.get(pid) == away
             parts.append((12 if sc >= 85 else 4, f"{who} faces his old team", f"{who} back {W.at(home)}" if back else f"{who} faces his old team"))
@@ -345,7 +356,7 @@ def coming_interest(g: dict, nm: Namer, div: dict[str, str], season: int, star_i
         parts.append((10, "Best against best", "Best against best"))
     elif facts.get("tier") == "good":
         parts.append((6, "Two good teams", "Two good teams"))
-    parts += [x for x in _rivals(away, home, season, div) if x[1] != "Playoff rematch"]  # told by the preview's item
+    parts += [x for x in _rivals(away, home, season, div) if not (x[1] or "").endswith("rematch")]  # told by the preview's item
     claims = pv.get("claims") or []
     for k, c in enumerate(claims[:2]):
         parts.append((CALL_WEIGHT.get(c.get("kind"), 2) / (k + 1), None, call_note(c, nm)))
