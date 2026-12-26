@@ -1,0 +1,278 @@
+{
+ "generated_at": "2026-12-07T23:46:24+00:00",
+ "season": 2026,
+ "checks": {
+  "text": {
+   "level": "problem",
+   "pages": 1013,
+   "problems": [
+    {
+     "page": "recap 2026020234",
+     "what": "\"a\" before a vowel",
+     "text": "Kadri sparks a Avalanche comeback"
+    },
+    {
+     "page": "recap 2026020479",
+     "what": "\"a\" before a vowel",
+     "text": "Joseph sparks a Oilers comeback"
+    }
+   ],
+   "count": 2,
+   "frozen": 35,
+   "style": {
+    "previews": {
+     "stories": 531,
+     "median_words": 18,
+     "name_openers": 0.63,
+     "same phrase twice in one story": 2697,
+     "same sentence": 588,
+     "two sentences in a row open the same way": 154
+    },
+    "recaps": {
+     "stories": 482,
+     "median_words": 16,
+     "name_openers": 0.71,
+     "same phrase twice in one story": 509,
+     "same sentence": 279,
+     "two sentences in a row open the same way": 69,
+     "more than one contrast word in a sentence": 18
+    }
+   }
+  },
+  "hindsight": {
+   "level": "problem",
+   "problems": [
+    {
+     "what": "10 players named in 184 Out items in the last 14 days dressed for the game after all: the absence notes may be going stale"
+    }
+   ],
+   "starters": {
+    "nhl": {
+     "right": 196,
+     "picks": 209
+    },
+    "model": {
+     "right": 0,
+     "picks": 1
+    }
+   },
+   "starters_season": {
+    "nhl": {
+     "right": 696,
+     "picks": 751
+    },
+    "model": {
+     "right": 115,
+     "picks": 153
+    }
+   },
+   "out_items": 184,
+   "said_out_but_played": [
+    {
+     "game": 2026020394,
+     "date": "2026-11-25",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Elias Pettersson (#40), and have had to make do without Thatcher Demko all season."
+    },
+    {
+     "game": 2026020401,
+     "date": "2026-11-27",
+     "player": 8480028,
+     "name": "morgan frost",
+     "text": "The Flames are newly without Morgan Frost, and have been without Kevin Bahl since Nov 4."
+    },
+    {
+     "game": 2026020405,
+     "date": "2026-11-27",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks have been without Elias Pettersson (#40) since Nov 19, and have had to make do without Thatcher Demko all season."
+    },
+    {
+     "game": 2026020429,
+     "date": "2026-11-29",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks have been without Elias Pettersson (#40) since Nov 19, and have had to make do without Thatcher Demko all season."
+    },
+    {
+     "game": 2026020441,
+     "date": "2026-12-01",
+     "player": 8482703,
+     "name": "colton dach",
+     "text": "The Oilers are newly without Colton Dach, and have been without Frederik Andersen and Zach Hyman for several games."
+    },
+    {
+     "game": 2026020457,
+     "date": "2026-12-03",
+     "player": 8479985,
+     "name": "cale fleury",
+     "text": "The Kraken are newly without Philipp Grubauer, Bobby McMann and Berkly Catton, and have been without Jared McCann and Cale Fleury for several games."
+    },
+    {
+     "game": 2026020462,
+     "date": "2026-12-04",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Filip Chytil and Zeev Buium, and have been without Elias Pettersson (#40) since Nov 19."
+    },
+    {
+     "game": 2026020470,
+     "date": "2026-12-05",
+     "player": 8480039,
+     "name": "martin necas",
+     "text": "The Avalanche are newly without Mackenzie Blackwood, and have been without Nathan MacKinnon and Martin Nečas for several games."
+    },
+    {
+     "game": 2026020472,
+     "date": "2026-12-05",
+     "player": 8482765,
+     "name": "isak rosen",
+     "text": "The Jets have been without Dylan DeMelo and Isak Rosén for several games."
+    },
+    {
+     "game": 2026020475,
+     "date": "2026-12-05",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Filip Chytil and Zeev Buium, and have been without Elias Pettersson (#40) since Nov 19."
+    }
+   ],
+   "starter_misses": [
+    {
+     "game": 2026020401,
+     "date": "2026-11-27",
+     "team": "CGY",
+     "source": "nhl",
+     "projected": 8481692,
+     "started": 8482445
+    },
+    {
+     "game": 2026020402,
+     "date": "2026-11-27",
+     "team": "UTA",
+     "source": "nhl",
+     "projected": 8482657,
+     "started": 8478872
+    },
+    {
+     "game": 2026020402,
+     "date": "2026-11-27",
+     "team": "NSH",
+     "source": "nhl",
+     "projected": 8481020,
+     "started": 8477424
+    },
+    {
+     "game": 2026020403,
+     "date": "2026-11-27",
+     "team": "DAL",
+     "source": "nhl",
+     "projected": 8479979,
+     "started": 8479193
+    },
+    {
+     "game": 2026020404,
+     "date": "2026-11-27",
+     "team": "OTT",
+     "source": "nhl",
+     "projected": 8481035,
+     "started": 8476999
+    },
+    {
+     "game": 2026020408,
+     "date": "2026-11-27",
+     "team": "MIN",
+     "source": "nhl",
+     "projected": 8479406,
+     "started": 8482661
+    },
+    {
+     "game": 2026020411,
+     "date": "2026-11-27",
+     "team": "CHI",
+     "source": "nhl",
+     "projected": 8482123,
+     "started": 8481519
+    },
+    {
+     "game": 2026020417,
+     "date": "2026-11-28",
+     "team": "DET",
+     "source": "nhl",
+     "projected": 8480193,
+     "started": 8476434
+    },
+    {
+     "game": 2026020422,
+     "date": "2026-11-28",
+     "team": "WSH",
+     "source": "model",
+     "projected": 8479292,
+     "started": 8483532
+    },
+    {
+     "game": 2026020428,
+     "date": "2026-11-29",
+     "team": "MIN",
+     "source": "nhl",
+     "projected": 8482661,
+     "started": 8479406
+    },
+    {
+     "game": 2026020428,
+     "date": "2026-11-29",
+     "team": "CHI",
+     "source": "nhl",
+     "projected": 8482123,
+     "started": 8481519
+    },
+    {
+     "game": 2026020436,
+     "date": "2026-12-01",
+     "team": "CGY",
+     "source": "nhl",
+     "projected": 8481692,
+     "started": 8482445
+    },
+    {
+     "game": 2026020465,
+     "date": "2026-12-05",
+     "team": "FLA",
+     "source": "nhl",
+     "projected": 8474593,
+     "started": 8481033
+    },
+    {
+     "game": 2026020477,
+     "date": "2026-12-06",
+     "team": "STL",
+     "source": "nhl",
+     "projected": 8480981,
+     "started": 8476412
+    }
+   ]
+  },
+  "official": {
+   "level": "ok",
+   "compared": {
+    "teams": 32,
+    "skaters": 807
+   },
+   "count": 0,
+   "problems": [],
+   "refetch": []
+  },
+  "outside": {
+   "level": "ok",
+   "compared": {
+    "games": 22,
+    "teams": 32
+   },
+   "problems": [],
+   "watch": []
+  }
+ },
+ "problems": 3
+}
