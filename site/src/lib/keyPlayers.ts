@@ -74,7 +74,7 @@ export type KeyGoalie = {
 
 /** Goalie ratings that are his own doing. How busy he is, how dangerous the shots are, breakdowns and waits describe
  *  what his team asks of him, so they never count as strengths or weak spots. */
-const OWN = ['gsax', 'rebounds', 'steady'];
+const OWN = ['gsax', 'dsave', 'rebounds', 'steady'];
 /** Starts needed before a rating shows on his card, in either mode: goalie ratings have no likely ranges, so a handful of
  *  starts this season would show extremes that are mostly bounces. */
 const MIN_STARTS = (goalieData.min_starts as Record<Mode, number>).blend;
