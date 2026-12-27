@@ -132,12 +132,15 @@ let strengths: ReturnType<typeof standouts> | null = null;
 const strengthsBy = isG || !s.traits ? null : Object.fromEntries(modes.map(([m]) => [m, standouts(s, m)])) as Record<Mode, ReturnType<typeof standouts>>;
 
 // ---- Goalie ----
-type GMode = { starts: number; games: number; shots: number; goals: number; gsax: number; gsax60: number | null; sv: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; gap: number | null; long_wait: number | null; qs: number | null; rbs: number | null; bins: number[]; tiers: Record<string, { shots: number; sv: number | null }>; pct: Record<string, number | null> };
+type GMode = { starts: number; games: number; shots: number; goals: number; gsax: number; gsax60: number | null; sv: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; frz?: number | null; frz_exp?: number | null; fa_d?: number; dgsax?: number; gv?: number; gv60?: number | null; gap: number | null; long_wait: number | null; qs: number | null; rbs: number | null; bins: number[]; tiers: Record<string, { shots: number; sv: number | null }>; pct: Record<string, number | null> };
 const g = isG ? (p.goalie as { name: string; blend: GMode; season: GMode | null } | null) : null;
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const svp = (v: number | null) => (v === null ? '–' : v.toFixed(3).replace(/^0/, ''));
 const gSay: Record<string, (x: GMode) => string> = {
   gsax: (x) => `${sgn(x.gsax)} GSAx in ${x.starts} ${x.starts === 1 ? 'start' : 'starts'}`,
+  dsave: (x) => `${sgn(x.dgsax ?? 0)} goals saved above expected on ${x.fa_d} dangerous chances`,
+  freeze: (x) => (x.frz == null ? '–' : `froze the puck after ${x.frz} of every 100 saves, where the same saves are usually frozen ${x.frz_exp}`),
+  handles: (x) => (x.gv60 == null ? '–' : `charged with ${x.gv} ${x.gv === 1 ? 'giveaway' : 'giveaways'} while playing the puck, ${x.gv60.toFixed(2)} per 60`),
   rebounds: (x) => (x.reb == null ? '–' : `a rebound after ${x.reb} of every 100 saves, where the same saves usually give ${x.reb_exp}`),
   busy: (x) => `${x.sa60} shots faced per 60`,
   danger: (x) => (x.danger ? `the average shot he faces has a ${(100 * x.danger).toFixed(1)}% chance of going in` : '–'),

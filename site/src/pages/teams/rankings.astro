@@ -87,12 +87,15 @@ const unitRows = (label: string) => {
 };
 
 // ---------- Goalies ----------
-type GMode = { starts: number; shots: number; gsax: number; gsax60: number | null; xga60: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; gap: number | null; long_wait: number | null; qs: number | null; pct: Record<string, number | null> };
+type GMode = { starts: number; shots: number; gsax: number; gsax60: number | null; xga60: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; frz?: number | null; frz_exp?: number | null; fa_d?: number; dgsax?: number; dgsax_est?: number; gv?: number; gv60?: number | null; gap: number | null; long_wait: number | null; qs: number | null; pct: Record<string, number | null> };
 type Goalie = { id: number; name: string; team: string } & Record<Mode, GMode>;
 const goalies: Goalie[] = Object.entries(goalieData.teams as Record<string, Omit<Goalie, 'team'>[]>).flatMap(([team, gs]) => gs.map((g) => ({ ...g, team })));
 const sgn = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 const gSay: Record<string, (g: GMode) => string> = {
   gsax: (g) => `${sgn(g.gsax)} GSAx in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
+  dsave: (g) => `${sgn(g.dgsax ?? 0)} goals saved above expected on ${g.fa_d} dangerous chances`,
+  freeze: (g) => (g.frz == null ? '–' : `froze the puck after ${g.frz} of every 100 saves, where the same saves are usually frozen ${g.frz_exp}`),
+  handles: (g) => (g.gv60 == null ? '–' : `charged with ${g.gv} ${g.gv === 1 ? 'giveaway' : 'giveaways'} while playing the puck, ${g.gv60.toFixed(2)} per 60`),
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
   busy: (g) => `${g.sa60} shots faced per 60`,
   danger: (g) => (g.danger ? `the average shot he faces has a ${(100 * g.danger).toFixed(1)}% chance of going in` : '–'),
@@ -101,7 +104,7 @@ const gSay: Record<string, (g: GMode) => string> = {
   steady: (g) => `a quality start ${g.qs}% of the time`,
 };
 const gValue: Record<string, (g: GMode) => number> = {
-  gsax: (g) => g.gsax60 ?? 0, rebounds: (g) => (g.reb_exp ?? 0) - (g.reb ?? 0), busy: (g) => g.sa60 ?? 0, danger: (g) => g.danger ?? 0, breakdowns: (g) => g.bd60 ?? 0, gaps: (g) => g.gap ?? 0, steady: (g) => g.qs ?? 0,
+  gsax: (g) => g.gsax60 ?? 0, dsave: (g) => g.dgsax_est ?? 0, freeze: (g) => (g.frz ?? 0) - (g.frz_exp ?? 0), handles: (g) => g.gv60 ?? 0, rebounds: (g) => (g.reb_exp ?? 0) - (g.reb ?? 0), busy: (g) => g.sa60 ?? 0, danger: (g) => g.danger ?? 0, breakdowns: (g) => g.bd60 ?? 0, gaps: (g) => g.gap ?? 0, steady: (g) => g.qs ?? 0,
 };
 const goalieRows = (key: string) => {
   const order: Record<Mode, Map<number, number>> = { blend: new Map(), season: new Map() };

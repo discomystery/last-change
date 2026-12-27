@@ -80,7 +80,10 @@ export const fpInfo = Object.fromEntries(TRAITS.map((d) => [d.key, { label: d.la
 /** Labels, tooltips and scale ends for goalie traits. */
 export const goalieTraitInfo = [
   { key: 'gsax', label: 'Saving more than expected', tip: 'Goals saved above expected: goals prevented compared with an average goalie facing the same shots.', lo: 'Sieve', hi: 'Wall' },
+  { key: 'dsave', label: 'Stopping dangerous chances', tip: 'Goals saved above expected on shots with a 15% or better chance of going in, pulled toward average until he has faced enough of them. Of everything we tested, this is where a goalie’s skill shows most clearly from one stretch to the next.', lo: 'Beaten often', hi: 'Shuts the door' },
   { key: 'rebounds', label: 'Rebound control', tip: 'How often his saves lead to another shot within three seconds, compared with what saves on the same kind of shot from the same spot usually give up.', lo: 'Loose', hi: 'Smothers it' },
+  { key: 'freeze', label: 'Freezing the puck', tip: 'How often he holds on to the puck after a save to stop play, compared with how often saves on the same kind of shot from the same spot are frozen. A style, not better or worse.', lo: 'Keeps it moving', hi: 'Freezes it' },
+  { key: 'handles', label: 'Playing the puck', tip: 'How often he comes out to play the puck, per 60. Counted from the giveaways scorers charge to him, since a goalie can only be charged with one while he is handling the puck. It says how often he plays it, not how well.', lo: 'Stays home', hi: 'Comes out' },
   { key: 'busy', label: 'How busy he is', tip: 'Shots on goal he faces per 60.', lo: 'Quiet', hi: 'Under siege' },
   { key: 'danger', label: 'How dangerous the shots are', tip: 'How dangerous the shots against him are, on average.', lo: 'Sheltered', hi: 'Exposed' },
   { key: 'breakdowns', label: 'Breakdowns in front of him', tip: 'Dangerous chances he faces per 60 within seconds of his team losing the puck. A stand-in for chances faced alone.', lo: 'Rare', hi: 'Constant' },

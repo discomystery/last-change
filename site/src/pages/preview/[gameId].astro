@@ -116,7 +116,7 @@ const wkTeams = order.map((a) => ({ a, label: place(a), cls: `t-${side(a)}`, hre
 const stPanels = order.map((pp) => ({ pp, pk: pp === away ? home : away }));
 
 // Goalies
-type GMode = { starts: number; shots: number; gsax: number; gsax60: number | null; xga60: number | null; sv: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; gap: number | null; long_wait: number | null; qs: number | null; rbs: number | null; bins: number[]; tiers: Record<string, { shots: number; sv: number | null }>; pct: Record<string, number | null> };
+type GMode = { starts: number; shots: number; gsax: number; gsax60: number | null; xga60: number | null; sv: number | null; sa60: number | null; danger: number | null; bd60: number | null; reb?: number | null; reb_exp?: number | null; frz?: number | null; frz_exp?: number | null; fa_d?: number; dgsax?: number; gv?: number; gv60?: number | null; gap: number | null; long_wait: number | null; qs: number | null; rbs: number | null; bins: number[]; tiers: Record<string, { shots: number; sv: number | null }>; pct: Record<string, number | null> };
 type Goalie = { id: number; name: string; blend: GMode; season: GMode };
 const G = goalieData.teams as unknown as Record<string, Goalie[]>;
 const lg = goalieData.league as { x: number; y: number }[];
@@ -130,6 +130,9 @@ const gModes = ['blend', 'season'] as const;
 
 const gSay: Record<string, (g: GMode) => string> = {
   gsax: (g) => `${sgn(g.gsax)} GSAx in ${g.starts} ${g.starts === 1 ? 'start' : 'starts'}`,
+  dsave: (g) => `${sgn(g.dgsax ?? 0)} goals saved above expected on ${g.fa_d} dangerous chances`,
+  freeze: (g) => (g.frz == null ? '–' : `froze the puck after ${g.frz} of every 100 saves, where the same saves are usually frozen ${g.frz_exp}`),
+  handles: (g) => (g.gv60 == null ? '–' : `charged with ${g.gv} ${g.gv === 1 ? 'giveaway' : 'giveaways'} while playing the puck, ${g.gv60.toFixed(2)} per 60`),
   rebounds: (g) => (g.reb == null ? '–' : `a rebound after ${g.reb} of every 100 saves, where the same saves usually give ${g.reb_exp}`),
   busy: (g) => `${g.sa60} shots faced per 60`,
   danger: (g) => (g.danger ? `the average shot he faces has a ${(100 * g.danger).toFixed(1)}% chance of going in` : '–'),
