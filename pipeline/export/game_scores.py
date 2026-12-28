@@ -4,7 +4,9 @@ A skater's night is the sum of four parts, in goal-sized units:
   scoresheet   his share of the goals he scored or set up (scorer 40%, first assist 35%, second assist 25%, at half
                weight), a quarter of the expected goals of his own shots, penalties drawn minus taken (a minor is
                worth 0.16 goals to the other team: measured 0.156-0.171 net expected goals per minor over 2023-25)
-               and faceoffs won minus lost (a 5-on-5 draw is worth 0.006 expected goals over the next 20 seconds);
+               and faceoffs won beyond what an average faceoff man would have won in his draws (the dot, which side
+               of it he was on, who he faced: faceoffs.py), each draw won or lost being worth 0.006 expected goals
+               over the next 20 seconds, so a draw won counts 0.012 above a lost one (KJ, 2026-12-28);
   5-on-5 play  chances for minus against with him on the ice, half against league average (score-and-venue
                adjusted) and half against his own team with him off the ice, plus goals for minus against at half
                weight (expected goals predict future goals far better than goals do, but the goals he was on the
@@ -138,12 +140,12 @@ def table(season: int, ratings: dict[int, tuple[float, float]], league: dict[str
     ctx = usage(season, ratings) if ratings else pl.DataFrame(schema={"game_id": pl.Int64, "player_id": pl.Int64, "ctx": pl.Float64})
     d = pg.join(credit, on=["game_id", "player_id"], how="left").join(ctx, on=["game_id", "player_id"], how="left").join(
         special_on_ice(season), on=["game_id", "player_id"], how="left").with_columns(
-        pl.col("ixg", "credit", "ctx", "sh_xgf", *ST_COLS, "pen_drawn", "pen_taken", "fow", "fol").fill_null(0.0), pl.col("miss").fill_null(0))
+        pl.col("ixg", "credit", "ctx", "sh_xgf", *ST_COLS, "pen_drawn", "pen_taken", "fow", "fol", "fo_xw").fill_null(0.0), pl.col("miss").fill_null(0))
     off_share = pl.col("sec5") / (pl.col("t_sec5") - pl.col("sec5")).clip(MIN_OFF)
     rel = (pl.col("on_xgf") - pl.col("on_xga")) - ((pl.col("t_xgf") - pl.col("on_xgf")) - (pl.col("t_xga") - pl.col("on_xga"))) * off_share
     sk = d.select(
         "game_id", "player_id", "team_id", "pos", *ST_GOALS,
-        sheet=GOALS * pl.col("credit") + SHOOTER * pl.col("ixg") + PENALTY * (pl.col("pen_drawn") - pl.col("pen_taken")) + FACEOFF * (pl.col("fow") - pl.col("fol")),
+        sheet=GOALS * pl.col("credit") + SHOOTER * pl.col("ixg") + PENALTY * (pl.col("pen_drawn") - pl.col("pen_taken")) + 2 * FACEOFF * (pl.col("fow") - pl.col("fo_xw")),
         play=PLAY * (0.5 * (pl.col("on_xgf_adj") - pl.col("on_xga_adj")) + 0.5 * rel + GOALS_ON_ICE * (pl.col("on_gf") - pl.col("on_ga"))),
         special=PLAY * ((pl.col("pp_xgf") - pl.col("pp_xga")) - (league["pp"] - league["sh"]) * pl.col("sec_pp")
                         + (pl.col("sh_xgf") - pl.col("sh_xga")) - (league["sh"] - league["pp"]) * pl.col("sec_pk")
@@ -153,7 +155,7 @@ def table(season: int, ratings: dict[int, tuple[float, float]], league: dict[str
         net=pl.lit(0.0),
         # What went into the parts, named in the breakdown sentences so nothing that moves the number is hidden.
         facts=pl.struct(
-            pd=pl.col("pen_drawn"), pt=pl.col("pen_taken"), fw=pl.col("fow"), fl=pl.col("fol"), ixg=pl.col("ixg"), miss=pl.col("miss"),
+            pd=pl.col("pen_drawn"), pt=pl.col("pen_taken"), fw=pl.col("fow"), fl=pl.col("fol"), fx=pl.col("fo_xw"), ixg=pl.col("ixg"), miss=pl.col("miss"),
             gf=pl.col("on_gf"), ga=pl.col("on_ga"), oxf=pl.col("t_xgf") - pl.col("on_xgf"), oxa=pl.col("t_xga") - pl.col("on_xga"),
             ppf=pl.col("pp_xgf"), ppa=pl.col("pp_xga"), pkf=pl.col("sh_xgf"), pka=pl.col("sh_xga"),
             ppx=league["pp"] * pl.col("sec_pp"), ppxa=league["sh"] * pl.col("sec_pp"), pkx=league["pp"] * pl.col("sec_pk"), pkxf=league["sh"] * pl.col("sec_pk")))

@@ -1,0 +1,94 @@
+---
+// Post-game "Faceoffs" (KJ, 2026-12-28, thread "Research faceoff win expectations by location"; option D of the faceoff
+// mock-ups). A card inside Game flow after Line by line, read from faceoffs/{id}.json (pipeline/export/faceoff_game.py)
+// at build time: both teams' faceoff men, draws won against what an average faceoff man would have won in the same draws
+// (the dot, which side of it he was on, who he faced, home ice, manpower), and his strong-side and weak-side records.
+// No verdict: one game is 10 to 20 draws.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+import PLink from './PLink.astro';
+
+type Row = { id: number; name: string; full: string; n: number; won: number; xw: number; s: [number, number]; w: [number, number]; c: [number, number] };
+type File = { game_id: number; away: string; home: string; total: number; sides: Record<string, { won: number; rows: Row[] }>; takeaway: string | null };
+
+interface Props { id: number; place: (a: string) => string; side: (a: string) => 'away' | 'home' }
+const { id, place, side } = Astro.props;
+const path = resolve(process.cwd(), 'public/data/faceoffs', `${id}.json`);
+const fo: File | null = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const signed = (d: number) => (Math.abs(d) < 0.05 ? '0.0' : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}`);
+const rec = ([w, n]: [number, number]) => (n ? `${w}–${n - w}` : '–');
+const XTIP = 'What an average faceoff man would have won in the same draws: the same dots, the same side of the dot and the same opponents.';
+const STIP = 'Draws on the dot on his stick side, looking up the ice (the left dot for a left shot). Most centers win more there.';
+const WTIP = 'Draws on the dot on his other side. Most centers win fewer there.';
+const sides = fo ? [fo.away, fo.home] : [];
+---
+{fo && fo.total > 0 && (
+  <div class="card fox" id="fox">
+    <h3 class="h">Faceoffs</h3>
+    <div class="fox-bar" role="img" aria-label={`${cap(place(fo.away))} won ${fo.sides[fo.away].won} faceoffs, ${cap(place(fo.home))} ${fo.sides[fo.home].won}`}>
+      {sides.map((a) => <span class:list={['fox-seg', `t-${side(a)}`]} style={`--g:${fo.sides[a].won}`}><b>{a}</b> {fo.sides[a].won}</span>)}
+    </div>
+    {fo.takeaway && <p class="fox-take">{fo.takeaway}</p>}
+    <div class="fox-grid">
+      {sides.map((a) => (
+        <table class:list={['stbl', 'fox-t', `t-${side(a)}`]}>
+          <caption class="fox-cap"><span class="fox-dot"></span>{cap(place(a))} won {fo.sides[a].won} of {fo.total}</caption>
+          <thead><tr><th scope="col">Player</th><th scope="col">Won</th>
+            <th scope="col"><span class="term" tabindex="0" data-tip={XTIP}>Exp<span class="fox-exp">ected</span></span></th>
+            <th scope="col"><span class="term" tabindex="0" data-tip="Draws won beyond what an average faceoff man would have won">+/−</span></th>
+            <th scope="col" class="fox-wide"><span class="term" tabindex="0" data-tip={STIP}>Strong side</span></th>
+            <th scope="col" class="fox-wide"><span class="term" tabindex="0" data-tip={WTIP}>Weak side</span></th></tr></thead>
+          <tbody>
+            {fo.sides[a].rows.map((r) => {
+              const d = r.won - r.xw;
+              return (
+                <tr class:list={[{ thin: r.n < 5 }]}>
+                  <th scope="row"><PLink id={r.id} name={r.name} />
+                    {(r.s[1] > 0 || r.w[1] > 0) && <span class="fox-phone">{[r.s[1] > 0 && `strong side ${rec(r.s)}`, r.w[1] > 0 && `weak side ${rec(r.w)}`].filter(Boolean).join(' · ').replace(/^s/, 'S').replace(/^w/, 'W')}</span>}</th>
+                  <td>{r.won} of {r.n}</td>
+                  <td>{r.xw.toFixed(1)}</td>
+                  <td class:list={['fox-d', { up: d >= 1, down: d <= -1 }]}>{signed(d)}</td>
+                  <td class="fox-wide">{rec(r.s)}</td>
+                  <td class="fox-wide">{rec(r.w)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ))}
+    </div>
+    <Gloss label="How faceoffs are counted">
+      <p class="note">Expected is what an average faceoff man would have won in his draws, given where each one was, which side of the dot he was on and who he faced. One game is only a handful of draws, so this shows what happened, not who is better.</p>
+    </Gloss>
+  </div>
+)}
+
+<style>
+  /* Follows Line by line: 20 px card title, 14 px rows, 13 px quiet second lines. */
+  .fox { margin-top: 18px; }
+  .fox > .h { font: 600 20px/1.15 var(--display); margin: 0 0 10px; }
+  .fox-bar { display: flex; gap: 3px; margin: 0 0 10px; }
+  .fox-seg { flex: var(--g) 1 0; min-width: 4em; background: color-mix(in oklab, var(--team) 22%, transparent); color: var(--ink); border-radius: 4px; padding: 3px 8px; font: 500 13px var(--ui); white-space: nowrap; }
+  .fox-seg:last-child { text-align: right; }
+  .fox-seg b { font-weight: 700; color: var(--team); }
+  .fox-take { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0 0 6px; }
+  .fox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .fox-t { width: 100%; }
+  .fox-cap { caption-side: top; text-align: left; font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); padding: 14px 0 6px; }
+  .fox-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--team); margin-right: 6px; vertical-align: 1px; }
+  .fox-t tbody th { font: 500 14px var(--ui); white-space: nowrap; }
+  .fox-d.up { font-weight: 700; color: var(--ink); }
+  .fox-d.down { color: var(--ink-3); }
+  .fox-t tr.thin > * { opacity: 0.55; }
+  .fox-phone { display: none; }
+  @media (max-width: 1099px) { .fox-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 719px) {
+    .fox-wide { display: none; }
+    .fox-t tbody th { white-space: normal; }
+    .fox-t :is(th, td) { padding-left: 4px; padding-right: 4px; }
+    .fox-exp { display: none; }
+    .fox-phone { display: block; font: 400 13px/1.4 var(--ui); color: var(--ink-3); margin-top: 2px; }
+  }
+</style>

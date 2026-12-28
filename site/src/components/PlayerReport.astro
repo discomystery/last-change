@@ -39,6 +39,8 @@ const others = ([
   ['blocks', 'Shot blocking', null, 'blocks'],
 ] as [string, string, string | null, string | null][]).filter(([k, , text, trait]) => !duties.some((j) => j.key === k) && (text || (trait && traits[trait]?.blend)));
 const fmtDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+// Faceoff jobs carry tonight's expected count; across games his usual share reads better (the recorded twin).
+const typical = (j: { key: string; usual?: string; opp?: { rec: { usual: string } } }) => (j.key === 'faceoffs' && j.opp ? j.opp.rec.usual : j.usual);
 const SW = 1.2; // Swing bar half-width, in Swing points
 ---
 {rows.length > 0 && (<>
@@ -51,7 +53,7 @@ const SW = 1.2; // Swing bar half-width, in Swing points
       <li class="card rp-duty">
         <p class="ld-h2">{j.label}</p>
         <p class="rp-why">{why(j)}</p>
-        <p class="rp-typ">A typical night: <strong>{j.usual}</strong> <span>{String(j.usual) === '1' ? j.unit.replace(/^(\w+ )?(\w+?)s\b/, '$1$2') : j.unit}</span></p>
+        <p class="rp-typ">A typical night: <strong>{typical(j)}</strong> <span>{String(typical(j)) === '1' ? j.unit.replace(/^(\w+ )?(\w+?)s\b/, '$1$2') : j.unit}</span></p>
         <div class="rp-rec">
           <span class="rp-marks">{v.slice(-RECENT).map((x) => <span class:list={['rp-m', x.v]} tabindex="0" data-tip={`${fmtDate(x.date)}: ${word[x.v]}`}>{mark[x.v]}</span>)}</span>
           <span class="rp-n"><strong>{v.filter((x) => x.v === 'held').length} of {v.filter((x) => x.v !== 'na').length}</strong> games</span>

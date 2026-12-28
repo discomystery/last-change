@@ -24,9 +24,16 @@ export const pkRoleTip = {
 export type ZoneShare = { share: number; oz: number; dz: number; home: number | null; road: number | null; pct: number | null };
 export type ZoneStarts = Partial<Record<Mode, ZoneShare>> & { coach: string | null };
 export type Stats = { gp: number; g: number; a: number; p: number; sog: number; toi: number };
+// In the circle (export/circle.py): this season's faceoffs by side of the dot and by spot.
+export type CircleCell = { n: number; won: number; xw: number; lo?: number; hi?: number };
+export type Circle = {
+  hand: 'L' | 'R' | null; all: CircleCell; sides: Record<'S' | 'W' | 'C', CircleCell>; thin: number;
+  strong: { share: number | null; lo: number | null; mid: number | null; hi: number | null; of: number; rank: number | null };
+  spots: Record<string, CircleCell>;
+};
 export type Skater = {
   id: number; name: string; first: string; last: string; number: number | null; pos: string; team: string; shoots: string | null; age: number | null;
-  group: 'F' | 'D'; moved_from: string | null; sub: 'C' | 'W' | 'D'; competition: Competition | null; zone_starts?: ZoneStarts | null; games: number; games_last: number; generated_at: string; stats: { season?: Stats; last?: Stats };
+  group: 'F' | 'D'; moved_from: string | null; sub: 'C' | 'W' | 'D'; competition: Competition | null; zone_starts?: ZoneStarts | null; circle?: Circle | null; games: number; games_last: number; generated_at: string; stats: { season?: Stats; last?: Stats };
   traits: Record<string, Record<Mode, Est>>; role: Role; edge: Record<Mode, Record<string, EdgeEst>> | null;
   shots: [number, number, number, number, number][]; areas: Record<Mode, { n: number; hours?: number; areas: Record<string, Area> }>; misses: Record<Mode, Misses>;
   finish?: Finish | null;
