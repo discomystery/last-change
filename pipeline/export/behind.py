@@ -501,7 +501,7 @@ def luck_items(away: str, home: str, season: int, before: str, W, names: dict[in
     if g.is_empty():
         return []
     pg = pl.read_parquet(TABLES / str(season) / "player_game.parquet",
-                         columns=["game_id", "player_id", "team_id", "g_net", "ixg_net"]).join(g.select("game_id", "date"), on="game_id")
+                         columns=["game_id", "player_id", "team_id", "g", "g_net", "ixg_net"]).join(g.select("game_id", "date"), on="game_id")
     fin = _finishing(season)
     out = []
     for t in (away, home):
@@ -511,7 +511,7 @@ def luck_items(away: str, home: str, season: int, before: str, W, names: dict[in
             continue
         last = mine.filter(pl.col("date") == mine["date"].max())["player_id"].to_list()
         s = (mine.filter(pl.col("player_id").is_in(last)).group_by("player_id")
-             .agg(g=pl.col("g_net").sum(), xg=pl.col("ixg_net").sum()))
+             .agg(g=pl.col("g_net").sum(), xg=pl.col("ixg_net").sum(), g_all=pl.col("g").sum()))
         best = None
         for r in s.iter_rows(named=True):
             exp = r["xg"] * fin.get(r["player_id"], 1.0)
@@ -523,6 +523,10 @@ def luck_items(away: str, home: str, season: int, before: str, W, names: dict[in
             d, r = best
             who, n = names[r["player_id"]], int(r["g"])
             goals = f"{num(n)} goal{'' if n == 1 else 's'}" if n else "no goals"
+            # empty-net goals are left out of the count, so say so when he has some: "21" and "19" for one player on one
+            # page read as a mistake (Snuggerud, STL at TBL, outside notes Dec 22)
+            if int(r["g_all"] or 0) > n:
+                goals += f" away from empty nets ({r['g_all']} in all)"
             if d > 0:
                 text = (f"{who} has {goals} on chances worth about {r['xg']:.1f} goals, well above what his finishing usually turns "
                         f"chances into. Runs like that tend to cool off.")

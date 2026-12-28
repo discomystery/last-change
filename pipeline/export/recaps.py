@@ -356,6 +356,16 @@ def measure(S: Season, gid: int, claim: dict, places: dict, fp: dict) -> dict:
         total = sum(sec.values())
         whole, part = unit_together(S, gid, chk)
         if part and whole < BROKEN_SHARE * part and whole < BROKEN_SEC:
+            # a player who left early broke it up, not the coach (Slafkovský, TOR at MTL, outside notes Dec 26)
+            ids = set(chk["unit_ids"]) | set(chk.get("opp_ids") or [])
+            gone = [x for t_ in (g["away_id"], g["home_id"]) for x in S.exits(gid, t_) if x["id"] in ids and not x["ejected"]]
+            if gone:
+                x = gone[0]
+                per = {0: "first", 1: "second", 2: "third"}.get(x["sec"] // 1200, "overtime")
+                when = f"of the {per} period" if per != "overtime" else "of overtime"
+                return {"verdict": "na", "happened": f"{S.full.get(x['id'], x['name'])} didn’t play after {clock(x['sec'] % 1200)} {when}, "
+                                                     f"so the matchup this call described never really happened.",
+                        "usual": f"{base}%", "tonight": "–"}
             # The coach broke the group up (eye test, 2026-10-14: Washington's "L1 (Wilson, Tuch, Strome)" was graded
             # missed while the same page said Tuch and Strome had moved to a new line with Kyrou)
             return {"verdict": "na", "happened": f"{team} broke up that {'pair' if len(chk['unit_ids']) == 2 else 'line'} tonight: {names} were together for only "

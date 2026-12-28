@@ -237,7 +237,10 @@ def for_game(gid: int, season: int = CURRENT_SEASON, N: dict | None = None) -> l
              "unit": {k: "starts" if all(flags[len(flags) - r[k]:]) else "decisions" for k in ("win", "points", "winless")},
              "every_start": n_starts == len(flags) == all_starts,
              "points_rec": r["points_rec"], "ended": before["win"] if dec != "W" else 0, "ended_opening": before["win"] == before["n"],
-             "winless": r["winless"], "winless_rec": r["winless_rec"], "record": [], "league": None}
+             "winless": r["winless"], "winless_rec": r["winless_rec"], "record": [], "league": None,
+             # a winless run tonight's win ended (Meriläinen's first win after going 0-7-1, outside notes Dec 21)
+             "snapped": before["winless"] if dec == "W" else 0, "snapped_rec": before["winless_rec"],
+             "snapped_unit": "starts" if before["winless"] and all(flags[len(flags) - 1 - before["winless"]:]) else "decisions"}
         if dec == "W" and r["win"] >= OPEN_TOLD:
             x["record"] = _club_record(pid, team, season, day, gid, mine, upto, N)
         if dec == "W" and x["opening"] and r["win"] >= LEAGUE_OPEN:
@@ -389,6 +392,10 @@ def story(gid: int, season: int, N: dict, name, W, winner: str, loser: str, pk) 
             elif n >= HEAD_RUN:
                 out["heads"].append((min(88, 76 + n), pk([f"{last} wins his {nth} straight", f"{last} makes it {num(n)} straight wins"] +
                                                         ([f"{last} is still perfect at {n}-0-0"] if x["opening"] else []), "g-run")))
+        elif x["dec"] == "W" and team == winner and x.get("snapped", 0) >= WINLESS_TOLD:
+            w_, l_, o_ = x["snapped_rec"]
+            out["sents"].append(f"It was {possessive(name(pid))} first win in {num(x['snapped'] + 1)} {x['snapped_unit']}, "
+                                f"after going {w_}-{l_}-{o_}.")
         elif x["dec"] == "W" and team == winner and x["points"] >= POINT_TOLD and x["points"] > x["win"]:
             w_, l_, o_ = x["points_rec"]
             out["sents"].append(f"{name(pid)} has earned a point in {num(x['points'])} straight {x['unit']['points']} ({w_}-{l_}-{o_}).")
@@ -401,7 +408,8 @@ def story(gid: int, season: int, N: dict, name, W, winner: str, loser: str, pk) 
                                                          f"{cap(W.the(winner))} snap {possessive(last)} {num(n)}-game win streak"], "g-end")))
         elif x["dec"] != "W" and team == loser and x["winless"] >= WINLESS_TOLD:
             w_, l_, o_ = x["winless_rec"]
-            out["items"].append({"tag": "In net", "score": 38, "pid": pid,
+            # a long run outranks the night's lesser items (Bobrovsky at 0-10-1 lost his place, outside notes Dec 21 and 22)
+            out["items"].append({"tag": "In net", "score": min(62, 38 + 4 * (x["winless"] - WINLESS_TOLD)), "pid": pid,
                                  "text": f"{N[pid]} is winless in his last {num(x['winless'])} {x['unit']['winless']} ({w_}-{l_}-{o_})."})
     return out
 

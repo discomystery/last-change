@@ -593,11 +593,14 @@ def _missing_regulars(per: pl.DataFrame, team_games: list, skip: set, expected_i
 
 
 def preview_facts(away: str, home: str, before: str, W: Words, season: int = CURRENT_SEASON, likely: dict | None = None,
-                  gid: int | None = None, expected_in: set | None = None) -> dict:
+                  gid: int | None = None, expected_in: set | None = None, scratched: set | None = None) -> dict:
     """Everything the preview story can say, from games before `before` (a date). `expected_in` holds the players
     NHL.com's game-day preview puts in tonight's lineup: none of them is told as out (the self-check of 2026-10-30
     found 30 of 33 players our Out items named who then dressed were in NHL.com's projected lineup)."""
     expected_in = expected_in or set()
+    # NHL.com's healthy scratches are never an Out item, but they don't play either: no storyline or headline for them
+    # (Fiala's "favorite opponent" while NHL.com had him scratched, LAK at MIN, outside notes Dec 22)
+    scratched = scratched or set()
     G, P, N = book()
     G, P = G.filter(pl.col("date") < before[:10]), P.filter(pl.col("date") < before[:10])
     cur = _current_team(P, season)
@@ -620,7 +623,7 @@ def preview_facts(away: str, home: str, before: str, W: Words, season: int = CUR
         out["form"][t] = {"res": res, "streak": streak(res), "record": record(res)}
     items = out["items"]
     for t, o in ((away, home), (home, away)):
-        skip = set(reported.get(t, {})) - expected_in
+        skip = (set(reported.get(t, {})) - expected_in) | scratched
         out["out"] |= skip
         told, team_out = [], []
         for k, n in enumerate(x for x in notes.get(t, []) if x["pid"] not in expected_in):
@@ -629,8 +632,11 @@ def preview_facts(away: str, home: str, before: str, W: Words, season: int = CUR
                              "last_played": n.get("last_played")})
             told.append(n["pid"])
         n_games = len(results(G, t, season))
-        keepers = _starters_out(season, day, tids.get(t, -1), reported.get(t, {}))
-        if len(keepers) >= 2 and _busiest_in(season, day, tids.get(t, -1), reported.get(t, {})):
+        # a goalie NHL.com projects to dress is not out (Skinner started after "without both of their usual goalies",
+        # DAL at WPG, outside notes Dec 20)
+        rep_t = {k: v for k, v in (reported.get(t) or {}).items() if k not in expected_in}
+        keepers = _starters_out(season, day, tids.get(t, -1), rep_t)
+        if len(keepers) >= 2 and _busiest_in(season, day, tids.get(t, -1), rep_t):
             keepers = []  # the club's busiest starter this season is available: no "Who’s in net" (Meriläinen, VAN, Dec 4)
         if len(keepers) >= 2:  # both of a club's usual goalies out: a little-used goalie gets the net (Sora's notes)
             from pipeline.export import changes
@@ -993,8 +999,17 @@ def _first_lines(gid: int, season: int, G, P, N, W, name, said: set, winner: str
                     most -= 1
         elif k == "debut":
             if x.get("goalie"):
-                won = (" with a shutout" if x.get("shutout") else " and got the win") if x["team"] == winner else ""
-                out.append(f"{_cap(who)} made his NHL debut in net{won}.")
+                # his saves ride on the debut line, since the goalie sentence leaves out anyone already named (Carter
+                # George's 26 saves went untold, LAK at BUF, outside notes Dec 20)
+                sv = (saves or {}).get(pid)
+                if sv and x.get("shutout") and x["team"] == winner:
+                    out.append(f"{_cap(who)} made his NHL debut in net with a {sv}-save shutout.")
+                elif sv:
+                    out.append(f"{_cap(who)} made his NHL debut in net and made {sv} save{'s' if sv != 1 else ''}"
+                               f"{' for the win' if x['team'] == winner else ''}.")
+                else:
+                    won = (" with a shutout" if x.get("shutout") else " and got the win") if x["team"] == winner else ""
+                    out.append(f"{_cap(who)} made his NHL debut in net{won}.")
             else:
                 pts = x.get("points") or 0
                 tail = f" and picked up {'a point' if pts == 1 else num(pts) + ' points'}" if pts else ""
@@ -1009,6 +1024,9 @@ def _first_lines(gid: int, season: int, G, P, N, W, name, said: set, winner: str
                 d = Date.fromisoformat(x["since"])
                 what = "was back in an NHL net for the first time since" if x.get("goalie") else "played his first NHL game since"
                 won = ", and got the win" if x.get("goalie") and x.get("won") else ""
+                sv = (saves or {}).get(pid) if x.get("goalie") else None
+                if sv:  # Kolosov's and Søgaard's saves went untold beside "back in an NHL net" (outside notes Dec 20)
+                    won = f", and made {sv} save{'s' if sv != 1 else ''}{' for the win' if x.get('won') else ''}"
                 out.append(f"{_cap(who)} {what} {MONTHS[d.month - 1]} {d.day}, {d.year}{won}.")
             else:
                 pts, gs = x.get("points") or 0, x.get("goals") or 0
@@ -1395,7 +1413,8 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
     local date: games are dated locally, so a late start's UTC date would count the game itself."""
     W = Words(places)
     W.game_day = start[:10]
-    facts = preview_facts(away, home, start, W, season, likely, gid, expected_lineup(nhl) | projected_scratches(nhl))
+    facts = preview_facts(away, home, start, W, season, likely, gid, expected_lineup(nhl) | projected_scratches(nhl),
+                          projected_scratches(nhl))
     _, _, N = book()
     sents = []
     # the last meeting(s)
@@ -1404,11 +1423,16 @@ def preview_story(gid: int, away: str, home: str, start: str, places: dict, clai
         r = m[0]
         winner = home if r["win"] else away
         at = W.at(home) if r["home"] else W.at(away)
-        if winner == away and r["home"]:
+        city = storylines.neutral_city(r["game_id"], season, home if r["home"] else away)
+        if city:  # a Global Series game is "in Düsseldorf", not the home club's city (OTT at CHI, outside notes Dec 20)
+            at = f"in {city}"
+        if winner == away and r["home"] and not city:
             sents.append(f"{_cap(W.the(away))} already played {at} once this season and left with {wording.article(score_text(r, win=True))} {when_before(r['date'], start)}.")
         else:
             sents.append(f"{_cap(W.the(winner))} won the teams’ first meeting this season, {score_text(r)} {at} {when_before(r['date'], start)}.")
-        if r["home"]:  # a plain fact: it leads only when nothing livelier does (Sora's review of 2025-26, 2026-10-17)
+        if city:
+            facts["heads"].append((45, f"Round two in {city}"))
+        elif r["home"]:  # a plain fact: it leads only when nothing livelier does (Sora's review of 2025-26, 2026-10-17)
             facts["heads"].append((45, f"Round two {W.at(home)}"))
         else:
             facts["heads"].append((40, "Round two"))
@@ -1809,8 +1833,10 @@ def _overturned(gid: int, season: int) -> list[dict]:
             continue  # the goal stood
         fo = next((x for x in plays[i + 1:i + 6] if x.get("typeDescKey") == "faceoff"), None)
         fx = ((fo or {}).get("details") or {}).get("xCoord")
-        if not fx:
+        if not fx and not (why.startswith("chlg-hm-") or why.startswith("chlg-vis-")):
             continue  # center ice: the goal stood
+        # a coach's challenge with no goal at that second came off even with a center-ice restart (Utah's offside
+        # goal, UTA at LAK, outside notes Dec 26; the only such stoppage of 2026-27 so far)
         defends = p.get("homeTeamDefendingSide")
         if not why.startswith("chlg-"):
             if abs(fx) > 30 or defends not in ("left", "right") or any(x.get("typeDescKey") == "penalty" for x in same):
@@ -2313,6 +2339,10 @@ def special_teams(nums: dict, goals: list[dict], side, winner: str, loser: str, 
         last_.append(f"Neither power play scored: {Wt} killed all {num(lo)} {Ln} power plays, and {Lt} killed {'both' if wo == 2 else 'all ' + num(wo)} of {grammar.possessive(W.place(winner))}.")
     elif perfect:
         last_.append(f"{_cap(Wt)} killed all {num(lo)} {Ln} power plays.")
+    elif wp == 0 and wo >= KILL_STORY + 1 and not first:
+        # the winners' power play went 0-for-6 and they won anyway; the losers' kill was perfect in a loss (NSH at NJD,
+        # outside notes Dec 20: both outlets told it, our penalty paragraph was empty)
+        last_.append(f"{_cap(Wt)} went 0-for-{wo} on the power play and won anyway, while {Lt} killed every penalty and still lost.")
     return first, last_
 
 
@@ -2457,6 +2487,8 @@ def posts_line(gid: int, season: int, ids: dict, winner: str, loser: str, margin
     lid = next(t for t, a in ids.items() if a == loser)
     bar = iron.filter((pl.col("reason") == "hit-crossbar") & (pl.col("team_id") == lid)).height
     what = (f"{num(n)} posts" if not bar else f"the crossbar {'twice' if bar == 2 else num(bar) + ' times'}" if bar == n
+            # "hit a post and the crossbar twice" read as both twice (outside notes Dec 20): one post beside two crossbars says "once"
+            else f"the post once and the crossbar {'twice' if bar == 2 else num(bar) + ' times'}" if n - bar == 1 and bar > 1
             else f"{num(n - bar) if n - bar > 1 else 'a'} post{'s' if n - bar > 1 else ''} and {'the crossbar' if bar == 1 else 'the crossbar ' + ('twice' if bar == 2 else num(bar) + ' times')}")
     Lt = _cap(W.the(loser))
     # not "came up a goal short" after overtime: the Penguins had led with 25 seconds left (UTA at PIT, outside notes Oct 29)
@@ -2554,6 +2586,14 @@ def _standing(t: str, opp: str, now: dict, was: dict | None, W) -> tuple[str, st
             what = "first in the NHL in both points and points percentage"
             if b and was_pts and was_pct and b["pts_n"] == 1 and b["pct_n"] == 1:
                 return f"still {what}", f"are still {what}"
+            # only one of the two was new: say which (Carolina already had the best points percentage, PIT at CAR,
+            # outside notes Dec 26)
+            if b and was_pct and b["pct_n"] == 1:
+                return ("taking over first in the NHL in points, to go with the best points percentage",
+                        "took over first in the NHL in points, to go with the best points percentage")
+            if b and was_pts and b["pts_n"] == 1:
+                return ("taking over the best points percentage in the NHL, to go with the most points",
+                        "took over the best points percentage in the NHL, to go with the most points")
             return f"taking sole possession of {what}", f"took sole possession of {what}"
         k = "pts" if top_pts else "pct"
         what = "points" if k == "pts" else "points percentage"
@@ -3396,6 +3436,16 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
                 extra = f", and had {num(ha)} assists in all" if ha > len(gs) else ""  # Matthew Tkachuk's five (2026-10-13)
                 out_.append(f"{kin}{name(helper)} assisted on all {num(len(gs))}{extra}.")
                 big_told.add(helper)
+            own_a = _assists(night, pid)
+            if own_a and n_ + own_a >= 4:  # Kempe's hat trick was a five-point night, never told (LAK at MIN, outside notes Dec 22)
+                aw = 'an assist' if own_a == 1 else num(own_a) + ' assists'
+                fin = next((k for k, x in enumerate(out_) if " finished with " in x and x.endswith(("hat trick.", "goals."))), None)
+                if fin is not None:  # "Lafrenière finished with a hat trick and an assist, a four-point night."
+                    out_[fin] = out_[fin][:-1] + f" and {aw}, a {num(n_ + own_a)}-point night."
+                else:
+                    # "He" only right after a sentence about him, never after the helper's "assisted on all three"
+                    he = out_ and "assisted on all" not in out_[-1]
+                    out_.append(f"{'He' if he else _cap(surname)} added {aw} for a {num(n_ + own_a)}-point night.")
             return out_
         hat_lines.append(_hat)
     for pid in _gordie_howe(P, gid, season):  # a goal, an assist and a fight (Ruff joked about Quinn's, 2026-10-15)
@@ -3458,6 +3508,9 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
                 # two goals and a change at the break is as often a goalie who got hurt as one who was pulled (Gibson,
                 # who left with an injury, read "Detroit pulled John Gibson": outside notes, Nov 3), so it says neither
                 pulled = "break"
+            # a reliever who got the decision says so (Varlamov's win, NYR at NYI, outside notes Dec 20)
+            if goalie_streaks.decisions(season).get(gid, {}).get(relief["id"]) == "W" and t == winner:
+                relief = {**relief, "won": True}
             changes.append((t, first_g, relief, pulled))
     exits = [x for x in (r.get("left") or []) if x.get("regular", True) and x["id"] in N][:2]
     season_goals = {pid: int(g_) for pid, g_ in P.filter((pl.col("season") == season) & (pl.col("date") < r["date"]))
@@ -3741,7 +3794,8 @@ def recap_story(r: dict, places: dict, season: int = CURRENT_SEASON) -> dict | N
         items.append({"tag": "Season series", "text": text, "score": 35})
     for x in olds[:1]:
         if x["pid"] != old_told and N.get(x["pid"]):
-            got = (f", and picked up {'an assist' if x['pts'] == 1 else num(x['pts']) + ' points'}" if x["pts"] else "")
+            # a goal is not "an assist" (Niederreiter, WPG at NSH, outside notes Dec 22)
+            got = (f", and had {_pts_words(x['g'], x['pts'] - x['g'])}" if x["pts"] else "")
             where_ = f"back {W.at(x['old'])}" if x["at_old"] else f"against {W.place(x['old'])} since leaving"
             items.append({"tag": "Old team", "text": f"{N[x['pid']]} played his first game {where_}{got}.", "score": 60})
     if len(meet) == 1:  # the first meeting since last spring's series

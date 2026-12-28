@@ -1216,6 +1216,7 @@ def calls(gid: int, away: str, home: str, fp: dict, lines: dict, places: dict, e
     ec = edge_claim(gid, away, home, fp, places, set(), hot_only=True)
     if ec:
         cands.append(ec)
+    cands = [c for c in cands if not _against_projection(c, extra.get("nhl"))]
     claims, per_kind, used = [], {}, set()
     for c in sorted(cands, key=lambda c: (PRIORITY[c["kind"]], -c.get("gap", 0))):
         # one call per trait pairing: a duel on shot volume and a clash on shot volume would say the same thing twice
@@ -1240,6 +1241,28 @@ def calls(gid: int, away: str, home: str, fp: dict, lines: dict, places: dict, e
         c.pop("gap", None)
         c["id"] = f"{gid}-{i + 1}"
     return claims
+
+
+def _against_projection(c: dict, nhl: dict | None) -> bool:
+    """A call NHL.com's game-day lineup already rules out: a matchup call naming a player it doesn't project to dress
+    (Rantanen, Lund, Mercuri, Gambrell: outside notes Dec 20 to 26, none could be graded), or a depth call for a club
+    it has dressing 11 forwards and 7 defensemen (the Flyers, CBJ at PHI, Dec 21)."""
+    teams = (nhl or {}).get("teams") or {}
+    if not teams:
+        return False
+    if c.get("metric") == "depth" and any(v.get("eleven") for v in teams.values()):
+        return True
+    if c.get("kind") != "matchup":
+        return False
+    ck = c.get("check") or {}
+    for t, ids in ((ck.get("team") or c.get("team"), ck.get("unit_ids")), (c.get("opp"), ck.get("opp_ids"))):
+        lu = teams.get(t)
+        if not lu or not ids:
+            continue
+        dress = set(lu.get("ids") or [])
+        if any(p in set(lu.get("scratched") or []) or (dress and p not in dress) for p in ids):
+            return True
+    return False
 
 
 def records(sched: list[dict], before: str) -> dict[str, str]:
@@ -1408,8 +1431,13 @@ def _snapshot(g: dict, site: dict, places: dict, sched: list[dict], now: datetim
     from pipeline.config import CURRENT_SEASON
     from pipeline.ingest import coaches
     bench = coaches.for_game(CURRENT_SEASON, g["id"], home, day)
+    try:
+        nhl = nhl_lineup(g, bool(extra.get("rebuilt")))
+    except Exception as e:  # the preview stands without it
+        print(f"NHL.com lineup for {g['id']} unreadable: {e!r}")
+        nhl = None
     claims = calls(g["id"], away, home, fp, site["lines"]["teams"], places,
-                   {**call_extras(site, day), "likely": likely, "rest": rest, "rest_usual": rest_usual, "bench": bench})
+                   {**call_extras(site, day), "likely": likely, "rest": rest, "rest_usual": rest_usual, "bench": bench, "nhl": nhl})
     projected = projected_starters(g, likely, bool(extra.get("rebuilt")))
     in_net = name_goalies(claims, projected, site.get("goalies") or {}, places)
     from pipeline.export import surprises, wording
@@ -1429,11 +1457,6 @@ def _snapshot(g: dict, site: dict, places: dict, sched: list[dict], now: datetim
            "claims": claims, "pregame": bundle(away, home, site, records(sched, g["start"])),
            "starters": {t: [pid for pid, _ in likely.get(t) or []] for t in (away, home)},
            "projected": projected}
-    try:
-        nhl = nhl_lineup(g, bool(extra.get("rebuilt")))
-    except Exception as e:  # the preview stands without it
-        print(f"NHL.com lineup for {g['id']} unreadable: {e!r}")
-        nhl = None
     if nhl:
         out["nhl_lineup"] = nhl
     try:  # both clubs' last ten games; the preview stands without it
