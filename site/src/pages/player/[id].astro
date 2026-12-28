@@ -163,6 +163,11 @@ const hasLine = !!ledgerOf(p.id)?.rows.length;
 const hasRates = !isG && statLines('skaters', p.id).some((x) => x.row.p60 !== undefined && x.row.toit);
 const nav = isG && !g ? [] : isG ? [['role', 'Role'], ['card', 'Card'], ['faced', 'Shots']] : !s.traits ? [] : [['role', 'Role'], ...(hasRates ? [['rates', 'Per 60']] : []), ...((p as any).war ? [['value', 'Value']] : []), ...(p.carries ? [['carries', 'Offense']] : []), ...(cardsFor(p.id, p.team).length ? [['counted', 'Responsibilities'], ['recent', 'Recent']] : []), ['standout', 'Strengths'], ['ratings', 'Ratings'], ['shots', 'Shots'], ['edge', 'Skating']]
 // Season line: full words on wide screens, hockey's usual abbreviations on phones.
+// Goalies' season line on the name card (KJ, 2026-12-28): the league's official numbers, this season and last.
+const gLines = isG ? statLines('goalies', p.id) : [];
+const gStat = ([['season', 'This season', p.season], ['last', 'Last season', p.season - 1]] as const).flatMap(([k, label, yr]) => { const r = gLines.find((x) => x.season === yr)?.row as any; return r ? [{ k, label, r }] : []; });
+const gCols: [string, string, string?][] = [['Games', 'GP'], ['Wins', 'W'], ['Losses', 'L'], ['OT losses', 'OT', 'Losses in overtime or a shootout.'], ['Save %', 'SV%', 'Share of shots on goal he stopped.'], ['Goals against', 'GAA', 'Goals-against average: goals against per 60 minutes in net.'], ['Shutouts', 'SO']];
+const sv3 = (x: number | null) => (x == null ? '–' : x.toFixed(3).replace(/^0/, ''));
 const cols: [string, string, string?][] = [['Games', 'GP'], ['Goals', 'G'], ['Assists', 'A'], ['Points', 'P'], ['Shots', 'SOG'], ['Ice time', 'TOI', 'Average ice time per game, all situations.']];
 const statRow = (x: any) => (isG ? null : x);
 // Share link: skaters with a season line and ratings, goalies with a start (components/SharePlayer.astro makes the card).
@@ -173,7 +178,7 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
   <div class="player" style={`--team:${teamPaint(p.team)}`}>
     {/* Name card: name, season line and stats on the left; his photo standing on the card's bottom edge (on phones,
         on the stats table's top line), with his jersey number faint behind it. */}
-    <div class:list={['card', 'phead', (isG || !hasStats) && 'no-stats', unplayed && 'unplayed']}>
+    <div class:list={['card', 'phead', (isG ? !gStat.length : !hasStats) && 'no-stats', unplayed && 'unplayed']}>
       {p.number !== null && <div class="pnum-box" aria-hidden="true"><span class="pnum">{p.number}</span></div>}
       <header class="team-top">
         <h1>{p.name}</h1>
@@ -199,6 +204,16 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
             <thead><tr><th></th>{cols.map(([full, short, tip]) => <th>{tip ? <span class="term" tabindex="0" data-tip={tip}><span class="full">{full}</span><span class="short">{short}</span></span> : <><span class="full">{full}</span><abbr class="short" title={full}>{short}</abbr></>}</th>)}</tr></thead>
             <tbody>
               {([['season', 'This season'], ['last', 'Last season']] as const).map(([k, label]) => { const x = s.stats[k]; return x && <tr><th>{label}</th><td>{x.gp}</td><td>{x.g}</td><td>{x.a}</td><td>{x.p}</td><td>{x.sog}</td><td>{clock(x.toi)}</td></tr>; })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {isG && gStat.length > 0 && (
+        <div class="pstats-in">
+          <table class="pstats">
+            <thead><tr><th></th>{gCols.map(([full, short, tip]) => <th>{tip ? <span class="term" tabindex="0" data-tip={tip}><span class="full">{full}</span><span class="short">{short}</span></span> : <><span class="full">{full}</span><abbr class="short" title={full}>{short}</abbr></>}</th>)}</tr></thead>
+            <tbody>
+              {gStat.map(({ label, r }) => <tr><th>{label}</th><td>{r.gp}</td><td>{r.w}</td><td>{r.l}</td><td>{r.otl}</td><td>{sv3(r.svpct)}</td><td>{r.gaa == null ? '–' : Number(r.gaa).toFixed(2)}</td><td>{r.so}</td></tr>)}
             </tbody>
           </table>
         </div>
