@@ -526,7 +526,7 @@ def luck_items(away: str, home: str, season: int, before: str, W, names: dict[in
             # empty-net goals are left out of the count, so say so when he has some: "21" and "19" for one player on one
             # page read as a mistake (Snuggerud, STL at TBL, outside notes Dec 22)
             if int(r["g_all"] or 0) > n:
-                goals += f" away from empty nets ({r['g_all']} in all)"
+                goals += f" away from empty nets ({int(r['g_all'])} in all)"
             if d > 0:
                 text = (f"{who} has {goals} on chances worth about {r['xg']:.1f} goals, well above what his finishing usually turns "
                         f"chances into. Runs like that tend to cool off.")
