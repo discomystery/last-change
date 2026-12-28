@@ -326,6 +326,17 @@ def shrink(n: float, v: float, k: float, prior: float) -> float:
     return (n * v + k * prior) / (n + k)
 
 
+def faceoff_edge(k: float, prev: np.ndarray | None, before: np.ndarray) -> float:
+    """His adjusted faceoff level going into the game (50 = an average player in the same draws): last season
+    pulled toward 50, then this season's earlier games on top, with the same weight as the recorded level."""
+    prior = 50.0
+    if prev is not None and P._weight("faceoffs", prev) > 0:
+        prior = shrink(float(P._weight("faceoffs", prev)), float(np.nan_to_num(P._value("faceoffs", prev), nan=50.0)), k, prior)
+    if P._weight("faceoffs", before) <= 0:
+        return prior
+    return shrink(float(P._weight("faceoffs", before)), float(np.nan_to_num(P._value("faceoffs", before), nan=50.0)), k, prior)
+
+
 def _table(season: int) -> pl.DataFrame:
     """player_game for a season, rebuilt if it was saved before the power-play column existed."""
     path = TABLES / str(season) / "player_game.parquet"
@@ -596,8 +607,24 @@ def player_card(e: dict, g: str, sb: str, prev, before, tonight, n_before: int, 
                 job |= {"verdict": "na", "text": (f"Took only {draws} {'draw' if draws == 1 else 'draws'}, too few to judge." if draws else "Took no draws.")}
             else:
                 bench = max(avg, 50.0)
-                job |= {"verdict": grade(100 * won / draws, usual, bench), "tonight": f"{won} of {draws}", "usual": f"{usual:.0f}%", "bench": f"{bench:.0f}%", "bench_is": "Even",
-                        "text": f"Won {won} of {draws} draws ({100 * won / draws:.0f}%). Usual for him: {usual:.0f}%."}
+                rec = {"verdict": grade(100 * won / draws, usual, bench), "tonight": f"{won} of {draws}", "usual": f"{usual:.0f}%", "bench": f"{bench:.0f}%", "bench_is": "Even",
+                       "text": f"Won {won} of {draws} draws ({100 * won / draws:.0f}%). Usual for him: {usual:.0f}%."}
+                job |= rec
+                fx = T("fo_xw")
+                if fx > 0:
+                    # Adjusted (the Competition switch): graded against tonight's draws. An average player would
+                    # have won fx of them (where they were taken, which side of the dot, who he faced, home ice,
+                    # manpower); at his usual adjusted level he would win his usual edge on top. Graded on plain shares,
+                    # a centre held his job on 40% of his hardest third of nights and 61% of his easiest (2025-27);
+                    # against tonight's draws, 51% and 51%. Jordan Staal's hard nights: 35% -> 53%.
+                    edge = faceoff_edge(ref.stab[g]["faceoffs"]["k"], prev, before)
+                    exp = fx + (edge - 50) / 100 * draws
+                    job |= {"verdict": "held" if won >= exp - 1e-9 else "partly" if won >= fx - 1e-9 else "missed",
+                            "usual": f"{exp:.1f}", "bench": f"{fx:.1f}", "bench_is": "Average",
+                            "text": f"Won {won} of {draws} draws. At his usual level he would win about {exp:.1f} of these, allowing for where they were "
+                                    f"taken, which side of the dot he was on and who he faced; an average player would win {fx:.1f}.",
+                            "opp": {"note": f"An average player would have won {fx:.1f} of these draws.", "f": 1.0,
+                                    "rec": {k: rec[k] for k in ("verdict", "usual", "bench", "text")}}}
             jobs.append(job)
         elif draws >= 12 and won / draws >= 0.65 and experienced and pct < 50:
             p = binom_tail(won, draws, usual / 100)

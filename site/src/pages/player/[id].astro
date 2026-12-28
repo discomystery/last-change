@@ -20,6 +20,7 @@ import PlayerReport from '../../components/PlayerReport.astro';
 import PlayerGames from '../../components/PlayerGames.astro';
 import PlayerStats from '../../components/PlayerStats.astro';
 import PlayerRates from '../../components/PlayerRates.astro';
+import InTheCircle from '../../components/InTheCircle.astro';
 import { lines as statLines } from '../../lib/stats';
 import RecordBook from '../../components/RecordBook.astro';
 import { ledgerOf } from '../../lib/ledger';
@@ -343,6 +344,7 @@ const shareable = isG ? (p.goalie?.blend?.starts ?? 0) > 0 : !!(p.traits && p.st
               )}
             </dl>
           </div>
+          {s.circle && <InTheCircle c={s.circle} last={p.last} />}
           {role.notes.length > 0 && (
             <div class="card worth"><p class="mini-h">What’s changed</p><ul>{role.notes.map((n) => <li>{n}</li>)}</ul></div>
           )}

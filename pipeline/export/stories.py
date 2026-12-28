@@ -368,7 +368,7 @@ def _count(n: int, word: str) -> str:
 
 FILL_SEC = 240  # 5-on-5 seconds beside the missing player's usual linemates to count as taking his spot
 FILL_DRAWS = 6  # faceoffs the fill-in took before his faceoffs are told against the missing center's
-CENTER_DRAWS = 8  # draws a game that make the missing player the club's faceoff man
+CENTER_DRAWS = 8  # draws a game that make the missing player the club's faceoff player
 DRAW_GAP = 0.10
 
 

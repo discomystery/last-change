@@ -7,7 +7,7 @@ one that can tell the players apart decides it.
 Center, in order:
   1. Draws taken while these three were on the ice together, over the team's last ten games: the one who took most
      (3+ draws, more than either linemate).
-  2. Draws per game over the same games, whoever he played with: the busiest faceoff man (2+ a game, ahead of the
+  2. Draws per game over the same games, whoever he played with: the busiest faceoff player (2+ a game, ahead of the
      other two by half a draw a game).
   3. NHL.com's latest projected lineup that has him in the middle of one of this club's lines.
   4. The only listed center of the three.

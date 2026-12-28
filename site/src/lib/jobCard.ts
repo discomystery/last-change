@@ -73,7 +73,9 @@ export function cardHtml(c: Card, side: (team: string) => string, href: (id: num
     const unit = j.verdict === 'na' ? (j.why === 'core' ? 'Too few shots to judge' : 'Too little time to judge') : j.unit;
     let n = '';
     if (j.verdict !== 'na') {
-      const tail = j.opp
+      const tail = j.opp && j.key === 'faceoffs'
+        ? `<span class="a-adj">expected <span class="term job-adj" tabindex="0" data-tip="${esc(`What he would win in these draws at his usual level, allowing for where they were taken, which side of the dot he was on and who he faced. ${j.opp.note} As recorded, he usually wins ${j.opp.rec.usual} of his draws.`)}">${esc(j.usual)}</span></span><span class="a-raw">expected ${esc(j.opp.rec.usual)}</span>`
+        : j.opp
         ? `<span class="a-adj">expected ${esc(j.opp.rec.usual)} · <span class="term job-adj" tabindex="0" data-tip="${esc(`Adjusted for tonight’s opponent. ${j.opp.note} Against an average team: ${j.opp.rec.usual}.`)}">adj. ${esc(j.usual)}</span></span><span class="a-raw">expected ${esc(j.opp.rec.usual)}</span>`
         : `<span>${j.key === 'high' || j.key === 'routine' ? 'expected to save' : 'expected'} ${esc(j.usual)}</span>`;
       n = `<span class="job-n"><strong>${esc(j.tonight)}</strong>${tail}</span>`;
