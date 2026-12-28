@@ -327,7 +327,7 @@ def shrink(n: float, v: float, k: float, prior: float) -> float:
 
 
 def faceoff_edge(k: float, prev: np.ndarray | None, before: np.ndarray) -> float:
-    """His adjusted faceoff level going into the game (50 = an average faceoff player in the same draws): last season
+    """His adjusted faceoff level going into the game (50 = an average player in the same draws): last season
     pulled toward 50, then this season's earlier games on top, with the same weight as the recorded level."""
     prior = 50.0
     if prev is not None and P._weight("faceoffs", prev) > 0:
@@ -612,7 +612,7 @@ def player_card(e: dict, g: str, sb: str, prev, before, tonight, n_before: int, 
                 job |= rec
                 fx = T("fo_xw")
                 if fx > 0:
-                    # Adjusted (the Competition switch): graded against tonight's draws. An average faceoff player would
+                    # Adjusted (the Competition switch): graded against tonight's draws. An average player would
                     # have won fx of them (where they were taken, which side of the dot, who he faced, home ice,
                     # manpower); at his usual adjusted level he would win his usual edge on top. Graded on plain shares,
                     # a centre held his job on 40% of his hardest third of nights and 61% of his easiest (2025-27);
@@ -622,8 +622,8 @@ def player_card(e: dict, g: str, sb: str, prev, before, tonight, n_before: int, 
                     job |= {"verdict": "held" if won >= exp - 1e-9 else "partly" if won >= fx - 1e-9 else "missed",
                             "usual": f"{exp:.1f}", "bench": f"{fx:.1f}", "bench_is": "Average",
                             "text": f"Won {won} of {draws} draws. At his usual level he would win about {exp:.1f} of these, allowing for where they were "
-                                    f"taken, which side of the dot he was on and who he faced; an average faceoff player would win {fx:.1f}.",
-                            "opp": {"note": f"An average faceoff player would have won {fx:.1f} of these draws.", "f": 1.0,
+                                    f"taken, which side of the dot he was on and who he faced; an average player would win {fx:.1f}.",
+                            "opp": {"note": f"An average player would have won {fx:.1f} of these draws.", "f": 1.0,
                                     "rec": {k: rec[k] for k in ("verdict", "usual", "bench", "text")}}}
             jobs.append(job)
         elif draws >= 12 and won / draws >= 0.65 and experienced and pct < 50:

@@ -1,4 +1,4 @@
-"""How many draws an average faceoff player would have won in each player's spots, for the adjusted faceoff score.
+"""How many draws an average player would have won in each player's spots, for the adjusted faceoff score.
 
 A plain win share punishes a centre whose draws are hard: the shorthanded centre wins only about 46% of draws, the
 power-play centre about 55%, and some centres keep drawing against the league's best. So every regular-season faceoff
@@ -123,7 +123,7 @@ def draws(season: int) -> pl.DataFrame:
         return pl.DataFrame(schema={"game_id": pl.Int64, "player_id": pl.Int64, "won": pl.Boolean, "xw": pl.Float64, "side": pl.Utf8, "spot": pl.Utf8})
     both = pl.concat([x for x in (_draws(season - 1), now) if not x.is_empty()])
     skill, ctx_w, b = fit(both)
-    # The average faceoff player: every draw counts both of the players in it.
+    # The average player: every draw counts both of the players in it.
     takers = pl.concat([both["hp"], both["ap"]])
     mu = float(np.mean([skill[p] for p in takers]))
     s_h = np.array([skill[p] for p in now["hp"]])
@@ -142,7 +142,7 @@ def draws(season: int) -> pl.DataFrame:
 
 
 def expected(season: int) -> pl.DataFrame:
-    """game_id, player_id, fo_xw: draws an average faceoff player would have won in this player's draws that game."""
+    """game_id, player_id, fo_xw: draws an average player would have won in this player's draws that game."""
     d = draws(season)
     if d.is_empty():
         return pl.DataFrame(schema={"game_id": pl.Int64, "player_id": pl.Int64, "fo_xw": pl.Float64})

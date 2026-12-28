@@ -2,7 +2,7 @@
 // "In the circle" (KJ, 2026-12-28, thread "Research faceoff win expectations by location"; options B and C of the
 // faceoff mock-ups, with the help text cut right down). A card in the player page's Role section for skaters with 100+
 // draws this season (`circle` in the player JSON, pipeline/export/circle.py): his win rate on his strong side, weak
-// side and at center ice, each as a lane with his likely range and a dotted mark at what an average faceoff player would
+// side and at center ice, each as a lane with his likely range and a dotted mark at what an average player would
 // win in the same draws; how often his draws were on his strong side (neutral slider: a coaching choice); and a rink
 // of the seven spots, from his side of the ice. This season's figures under both Seasons settings.
 import type { Circle, CircleCell as Cell } from '../lib/players';
@@ -16,13 +16,13 @@ const strongDot = c.hand === 'L' ? 'left' : c.hand === 'R' ? 'right' : null;
 const weakDot = c.hand === 'L' ? 'right' : c.hand === 'R' ? 'left' : null;
 const rows = ([['S', 'Strong side', strongDot && `${strongDot} dot`], ['W', 'Weak side', weakDot && `${weakDot} dot`], ['C', 'Center ice', null]] as const)
   .filter(([k]) => c.sides[k].n > 0);
-// One line: how each side compares with an average faceoff player, by whether his likely range clears the mark.
-const verdict = (x: Cell) => (x.lo != null && x.lo > avg(x) ? 'better than' : x.hi != null && x.hi < avg(x) ? 'worse than' : 'about even with');
+// One line: how each side compares with an average player in the same draws, by whether his likely range clears the mark.
+const verdict = (x: Cell) => (x.lo != null && x.lo > avg(x) ? 'better than average' : x.hi != null && x.hi < avg(x) ? 'worse than average' : 'about average');
 const S = c.sides.S, W = c.sides.W;
 const vs = verdict(S), vw = verdict(W);
+const up = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const take = S.n && W.n
-  ? vs === vw ? `${vs === 'about even with' ? 'About even with' : vs === 'better than' ? 'Better than' : 'Worse than'} an average faceoff player on both sides of the dot.`
-    : `${vs.charAt(0).toUpperCase() + vs.slice(1)} an average faceoff player on his strong side, ${vw} one on his weak side.`
+  ? vs === vw ? `${up(vs)} on both sides of the dot.` : `${up(vs)} on his strong side, ${vw} on his weak side.`
   : null;
 const st = c.strong;
 const slide = (v: number) => Math.max(0, Math.min(100, (100 * (v - 40)) / 55));   // slider scale 40% to 95%
@@ -37,12 +37,14 @@ const spots = Object.entries(SPOT_AT).map(([k, [x, y, where]]) => {
   const cell = c.spots[k] ?? { n: 0, won: 0, xw: 0 };
   const d = cell.n ? (cell.won - cell.xw) / cell.n : 0;
   const kind = cell.n < 10 ? 'few' : d > 0.03 ? 'up' : d < -0.03 ? 'down' : 'even';
-  const tip = cell.n ? `${cell.won} of ${cell.n} draws won in ${where} (${Math.round(pct(cell))}%). An average faceoff player would win ${Math.round(avg(cell))}% of these.` : `No draws in ${where}.`;
+  const tip = cell.n ? `${cell.won} of ${cell.n} draws won in ${where} (${Math.round(pct(cell))}%). An average player would win ${Math.round(avg(cell))}% of these.` : `No draws in ${where}.`;
   return { k, x: X(x), y: Y(y), cell, kind, tip };
 });
 ---
 <div class="card itc">
   <div class="itc-top"><h3 class="h">In the circle</h3><span class="itc-corner">This season</span></div>
+  <div class="itc-body">
+  <div class="itc-left">
   {take && <p class="itc-take">{take}</p>}
   <div class="itc-rows">
     <span></span><div class="itc-axis" aria-hidden="true"><span>{LO}%</span><span>50%</span><span>{HI}%</span></div>
@@ -52,23 +54,25 @@ const spots = Object.entries(SPOT_AT).map(([k, [x, y, where]]) => {
       return (
         <>
           <span class:list={['itc-lbl', { thin }]}>{name}{small && <small>{small}</small>}</span>
-          <div class:list={['itc-lane', { thin }]} role="img" aria-label={`${name}: won ${x.won} of ${x.n} (${Math.round(pct(x))}%); an average faceoff player would win ${Math.round(avg(x))}%`}>
+          <div class:list={['itc-lane', { thin }]} role="img" aria-label={`${name}: won ${x.won} of ${x.n} (${Math.round(pct(x))}%); an average player would win ${Math.round(avg(x))}%`}>
             <span class="itc-whisk" style={`left:${pos(x.lo ?? pct(x)).toFixed(1)}%;width:${(pos(x.hi ?? pct(x)) - pos(x.lo ?? pct(x))).toFixed(1)}%`}></span>
             <span class="itc-ref" style={`left:${pos(avg(x)).toFixed(1)}%`}></span>
             <span class="itc-dot" style={`left:${pos(pct(x)).toFixed(1)}%`}></span>
           </div>
-          <span class:list={['itc-fig', { thin }]}>{x.won} of {x.n} ({pct(x).toFixed(1)}%) · average player {avg(x).toFixed(1)}%</span>
+          <span class:list={['itc-fig', { thin }]}>{x.won} of {x.n} ({pct(x).toFixed(1)}%) · average {avg(x).toFixed(1)}%</span>
         </>
       );
     })}
   </div>
-  <div class="itc-key"><span><i></i>{last}</span><span><u></u>An average faceoff player in his draws</span></div>
+  <div class="itc-key"><span><i></i>{last}</span><span><u></u>Average in his draws</span></div>
   {st.share != null && st.mid != null && (
     <p class="itc-line">
       <span><span class="term" tabindex="0" data-tip="Of his draws on the side dots, how many were on his strong side. Coaches pick who takes which draw, so this is how he is used, not how good he is.">{Math.round(st.share)}% of his draws on his strong side</span></span>
       <em>most regulars {Math.round(st.lo!)}–{Math.round(st.hi!)}% <span class="itc-slider" aria-hidden="true"><span style={`left:${slide(st.share).toFixed(1)}%`}></span></span></em>
     </p>
   )}
+  </div>
+  <div class="itc-right">
   <svg class="itc-rink" viewBox={`0 0 ${RW + 2 * ox} ${RH + oy + 22}`} role="img" aria-label={`${last}’s faceoff record at each dot, his own end on the left`}>
     <rect class="itc-ice" x={ox} y={oy} width={RW} height={RH} rx={28 * SC} />
     {[-89, 89].map((f) => <line class="itc-gl" x1={X(f)} x2={X(f)} y1={oy + 8} y2={oy + RH - 8} />)}
@@ -81,15 +85,23 @@ const spots = Object.entries(SPOT_AT).map(([k, [x, y, where]]) => {
         <text x={s.x} y={s.y + 29} text-anchor="middle" class="itc-n">{s.cell.n}</text>
       </g>
     ))}
-    <text x={X(-89)} y={oy + RH + 16} class="itc-n">His end</text>
+    <text x={X(-89)} y={oy + RH + 16} class="itc-n">← Defending</text>
     <text x={X(89)} y={oy + RH + 16} text-anchor="end" class="itc-n">Attacking →</text>
     <text x={X(0)} y={oy - 6} text-anchor="middle" class="itc-n">his left</text>
   </svg>
-  <div class="itc-key"><span><b class="up"></b>Beat an average faceoff player</span><span><b class="even"></b>About even</span><span><b class="down"></b>Fell short</span></div>
+  <div class="itc-key"><span><b class="up"></b>Better than average</span><span><b class="even"></b>About average</span><span><b class="down"></b>Worse than average</span></div>
+  </div>
+  </div>
 </div>
 
 <style>
   .itc { margin-top: 18px; display: grid; gap: 12px; }
+  .itc-body { display: grid; gap: 14px; }
+  .itc-left, .itc-right { display: grid; gap: 12px; align-content: start; }
+  @media (min-width: 900px) {
+    .itc-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; }
+    .itc-right .itc-key { justify-content: center; }
+  }
   .itc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .itc-top .h { font: 600 20px/1.15 var(--display); font-variation-settings: 'SOFT' 100; margin: 0; }
   .itc-corner { font: 500 12px var(--ui); color: var(--ink-3); }
