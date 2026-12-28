@@ -12,7 +12,7 @@ from datetime import date
 import httpx
 
 from pipeline.config import CURRENT_SEASON, NHL_STATS, OFFLINE, PLAYOFFS, RAW, REGULAR, season_id
-from pipeline.ingest.client import stats_rows
+from pipeline.ingest.client import season_exp, stats_rows
 
 REPORTS = ("skater/summary", "skater/realtime", "skater/timeonice", "skater/faceoffwins", "goalie/summary",
            "team/summary", "team/powerplay", "team/penaltykill", "team/realtime")
@@ -26,7 +26,7 @@ def path(season: int, report: str, game_type: int = REGULAR):
 
 
 def _fetch(season: int, report: str, game_type: int) -> bool:
-    exp = f"seasonId={season_id(season)} and gameTypeId={game_type}"
+    exp = season_exp(game_type, season_id(season))
     try:
         rows = stats_rows(f"{NHL_STATS}/{report}", {"cayenneExp": exp}, "teamId" if report.startswith("team/") else "playerId")
     except (httpx.HTTPError, RuntimeError, ValueError):

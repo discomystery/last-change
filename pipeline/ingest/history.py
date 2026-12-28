@@ -23,7 +23,7 @@ from functools import lru_cache
 import polars as pl
 
 from pipeline.config import CURRENT_SEASON, NHL_STATS, NHL_WEB, OFFLINE, RAW
-from pipeline.ingest.client import get
+from pipeline.ingest.client import get, season_exp, stats_rows
 
 DIR = RAW / "history"
 FIRST = 1998  # the 1997-98 season
@@ -79,8 +79,8 @@ def update() -> dict:
             used += 1
     for year in range(CURRENT_SEASON - SUMMARY_SEASONS + 1, CURRENT_SEASON + 1):
         if year in ends and _read(f"summary/{year}.json") is None:
-            body = get(f"{NHL_STATS}/team/summary?cayenneExp=seasonId={(year - 1) * 10000 + year}%20and%20gameTypeId=2").json()
-            _save(f"summary/{year}.json", [{k: r.get(k) for k in SUMMARY_KEYS} for r in body.get("data", [])])
+            rows = stats_rows(f"{NHL_STATS}/team/summary", {"cayenneExp": season_exp(2, (year - 1) * 10000 + year)}, "teamId")
+            _save(f"summary/{year}.json", [{k: r.get(k) for k in SUMMARY_KEYS} for r in rows])
             used += 1
     return {"requests": used}
 

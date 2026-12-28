@@ -42,15 +42,32 @@ def _query(path: str, **params) -> list[dict]:
     return get(f"{BASE}/{path}?{urlencode(params)}").json()["data"]
 
 
+RECORDS_PAGE = 1000  # since December 2026 the records site returns at most 1,000 rows a request, `limit=-1` included
+
+
+def _query_all(path: str, **params) -> list[dict]:
+    """Every row of a records-site list, 1,000 at a time, sorted on the row id so pages never overlap."""
+    from urllib.parse import urlencode
+    rows: list[dict] = []
+    while True:
+        q = {**params, "sort": json.dumps([{"property": "id", "direction": "ASC"}]), "start": len(rows), "limit": RECORDS_PAGE}
+        body = get(f"{BASE}/{path}?{urlencode(q)}").json()
+        page = body["data"]
+        rows += page
+        if not page or len(page) < RECORDS_PAGE or len(rows) >= body.get("total", len(rows)):
+            return rows
+
+
 def update() -> dict:
     """Refreshes the franchise map and every active franchise's leaders once a week."""
     if OFFLINE:
         return {"skipped": "offline"}
     saved = _read("franchises.json")
-    if saved and time.time() - saved.get("fetched", 0) < REFRESH:
-        return {"skipped": "fresh"}
+    from pipeline.config import CURRENT_SEASON
+    if saved and time.time() - saved.get("fetched", 0) < REFRESH and str(CURRENT_SEASON * 10001 + 1) in saved.get("seasons", {}):
+        return {"skipped": "fresh"}  # a map without this season was cut short (the 1,000-row cap), so it is fetched again
     try:
-        rows = _query("franchise-season-results", cayenneExp="gameTypeId=2", limit=-1)
+        rows = _query_all("franchise-season-results", cayenneExp="gameTypeId=2")
         active = {r["franchiseId"] for r in _query("franchise-team-totals", cayenneExp="gameTypeId=2 and activeTeam=true", limit=-1)}
         by_season = {}
         for r in rows:
@@ -127,10 +144,12 @@ def league_update(season: int) -> dict:
             if src == "records":
                 rows = _query("skater-career-scoring-regular-season", cayenneExp="franchiseId=null", sort=sort, limit=LEAGUE_DEPTH)
             else:
-                from urllib.parse import urlencode
-                exp = f"seasonId>={first} and seasonId<={season}{season + 1} and gameTypeId=2"
-                rows = get(f"{NHL_STATS}/skater/summary?" + urlencode({"cayenneExp": exp, "isAggregate": "true", "isGame": "false",
-                                                                       "sort": sort, "limit": LEAGUE_DEPTH})).json()["data"]
+                from pipeline.ingest.client import season_exp, stats_query
+                q = {"cayenneExp": season_exp(2, int(f"{season}{season + 1}"), first), "isAggregate": "true"}
+                body = get(f"{NHL_STATS}/skater/summary?" + stats_query(q, json.loads(sort), limit=LEAGUE_DEPTH)).json()
+                if body.get("data") is None:
+                    raise ValueError(body.get("message"))
+                rows = body["data"]
             out["lists"][name] = [{k: r[k] for k in KEEP if k in r} for r in rows]
     except Exception as e:  # never stops the update
         print(f"league lists unavailable: {e!r}")

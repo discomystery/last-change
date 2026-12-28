@@ -25,7 +25,7 @@ from functools import lru_cache
 
 from pipeline.config import CURRENT_SEASON, NHL_STATS, OFFLINE, RAW
 from pipeline.ingest.records import BASE as RECORDS
-from pipeline.ingest.client import get, stats_rows
+from pipeline.ingest.client import get, season_exp, stats_rows
 
 DIR = RAW / "records" / "goalie_games"
 LOCKOUT = 2004  # 2004-05 was never played, so it is no gap
@@ -40,11 +40,12 @@ def _season_id(season: int) -> int:
 
 
 def _fetch(fid: int) -> dict:
-    exp = f"franchiseId={fid} and gameTypeId=2 and seasonId<{_season_id(CURRENT_SEASON)}"
+    exp = season_exp(2, _season_id(CURRENT_SEASON - 1), 19171918, franchise=fid)
     q = {"isAggregate": "false", "isGame": "true", "cayenneExp": exp,
          "sort": json.dumps([{"property": "gameDate", "direction": "ASC"}, {"property": "gameId", "direction": "ASC"}])}
     rows = stats_rows(f"{NHL_STATS}/goalie/summary", q, "playerId")
-    teams = stats_rows(f"{NHL_STATS}/team/summary", {"isAggregate": "false", "isGame": "false", "cayenneExp": exp}, "seasonId")
+    teams = stats_rows(f"{NHL_STATS}/team/summary", {"cayenneExp": exp, "sort": json.dumps([{"property": "seasonId", "direction": "ASC"}])},
+                       "teamId")
     out, per = [], {}
     for r in rows:
         dec = "W" if r.get("wins") else "L" if r.get("losses") else "O" if r.get("otLosses") else "T" if r.get("ties") else None
