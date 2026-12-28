@@ -57,7 +57,7 @@ const table = (r: Row, k: string, opp: string, own: string): Facts2 => {
     if (f.pt) rows.push(['Penalties taken', `${f.pt}`]);
     if (f.pd) rows.push(['Penalties drawn', `${f.pd}`]);
     if (f.fw || f.fl) rows.push(['Faceoffs won', `${f.fw ?? 0} of ${(f.fw ?? 0) + (f.fl ?? 0)}`]);
-    if ((f.fw || f.fl) && f.fx != null) rows.push(['An average faceoff man in his draws', x1(f.fx)]);
+    if ((f.fw || f.fl) && f.fx != null) rows.push(['An average faceoff player in his draws', x1(f.fx)]);
     return { rows };
   }
   if (k === 'play') {
@@ -151,7 +151,7 @@ const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
     takeaway="How far each player swung tonight’s result, for his team or against it.">
     <Fragment slot="explain">
       <p class="note">The number is roughly in goals: what he added to his team tonight, or cost it. The label beside it is his report card from “Did they do their job?” below; L1 to L4 and P1 to P3 are tonight’s lines and pairs.</p>
-      <p class="note"><strong>Scoresheet</strong>: each goal is shared 40% to the scorer, 35% to the first assist and 25% to the second, plus a quarter of the expected goals of his own shots. A penalty drawn adds 0.16 and one taken costs 0.16, what a power play is worth on average; each faceoff counts against what an average faceoff man would have won in his draws (where they were taken, which side of the dot he was on, who he faced): each draw won beyond that adds 0.012, and each one short of it costs 0.012.</p>
+      <p class="note"><strong>Scoresheet</strong>: each goal is shared 40% to the scorer, 35% to the first assist and 25% to the second, plus a quarter of the expected goals of his own shots. A penalty drawn adds 0.16 and one taken costs 0.16, what a power play is worth on average; each faceoff counts against what an average faceoff player would have won in his draws (where they were taken, which side of the dot he was on, who he faced): each draw won beyond that adds 0.012, and each one short of it costs 0.012.</p>
       <p class="note"><strong>5-on-5</strong> counts most: expected goals for minus against during his shifts, half compared with league average (adjusted for score and venue) and half compared with his own team when he was on the bench, plus actual goals for and against at half the weight of a chance. A player on a losing team can score well if his line held its own. <strong>Special teams</strong>: everything with him on the ice on the power play and penalty kill, chances and goals both ways (a shorthanded goal against counts against the power-play unit), compared with a league-average unit.</p>
       <p class="note"><strong>Company kept</strong> (counted inside 5-on-5): from every player’s 5-on-5 impact going into this season, a player out with strong linemates against weak opponents gives a little back, and the reverse earns a little. <strong>Goalies</strong>: goals saved above expected. Empty-net shots and shootouts are left out. One game is a small sample: this says who swung this result, not who is better.</p>
     </Fragment>

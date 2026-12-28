@@ -1,10 +1,10 @@
-"""Faceoffs, one finished game: who took the draws and how many each won against what an average faceoff man would
+"""Faceoffs, one finished game: who took the draws and how many each won against what an average faceoff player would
 have won in the same draws, for the post-game page.
 
 KJ, 2026-12-28 (thread "Research faceoff win expectations by location"): show faceoff scores at the end of a game.
 One small file per finished regular-season game, `faceoffs/{game_id}.json` (build-only), drawn by
 `components/FaceoffCard.astro` as a card inside Game flow. Per team: draws won of the game's total, then every player
-who took one: won, taken, expected (the sum of `faceoffs.draws` xw: the chance an average faceoff man wins each draw,
+who took one: won, taken, expected (the sum of `faceoffs.draws` xw: the chance an average faceoff player wins each draw,
 given the dot, which side of it he was on, who he faced, home ice and the manpower), and his strong-side, weak-side and
 centre-ice record. Shootouts are not faceoffs. Faceoffs come from the play-by-play alone, so a game whose shift chart
 is still coming in gets its file too.
@@ -18,7 +18,7 @@ from pipeline.export.matchups import short_names
 from pipeline.metrics import faceoffs
 
 OUT = SITE_DATA / "faceoffs"
-TOLD = 1.5        # a player is named in the takeaway at 1.5 draws or more above or below an average faceoff man
+TOLD = 1.5        # a player is named in the takeaway at 1.5 draws or more above or below an average faceoff player
 TOLD_DRAWS = 8    # and only with 8 or more draws
 
 
@@ -28,19 +28,19 @@ def _words(n: float) -> str:
 
 
 def takeaway(rows: list[dict], team_of: dict[int, str], place: dict[str, str]) -> str | None:
-    """One or two plain sentences: the takers furthest above and below an average faceoff man in their draws."""
+    """One or two plain sentences: the takers furthest above and below an average faceoff player in their draws."""
     big = [r for r in rows if r["n"] >= TOLD_DRAWS]
     up = max(big, key=lambda r: r["won"] - r["xw"], default=None)
     down = min(big, key=lambda r: r["won"] - r["xw"], default=None)
     out = []
     if up and up["won"] - up["xw"] >= TOLD:
         d = up["won"] - up["xw"]
-        out.append(f"{up['full']} won {up['won']} of {up['n']}, about {_words(d)} more than an average faceoff man would have in his draws.")
+        out.append(f"{up['full']} won {up['won']} of {up['n']}, about {_words(d)} more than an average faceoff player would have in his draws.")
     if down and down is not up and down["won"] - down["xw"] <= -TOLD:
         d = down["xw"] - down["won"]
         other = out and team_of[down["id"]] != team_of[up["id"]]
         who = f"{place.get(team_of[down['id']], team_of[down['id']])}’s {down['full']}" if other else down["full"]
-        out.append(f"{who} won {down['won']} of {down['n']}, about {_words(d)} fewer than an average faceoff man would have.")
+        out.append(f"{who} won {down['won']} of {down['n']}, about {_words(d)} fewer than an average faceoff player would have.")
     return " ".join(out) or None
 
 

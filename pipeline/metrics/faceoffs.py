@@ -1,4 +1,4 @@
-"""How many draws an average faceoff man would have won in each player's spots, for the adjusted faceoff score.
+"""How many draws an average faceoff player would have won in each player's spots, for the adjusted faceoff score.
 
 A plain win share punishes a centre whose draws are hard: the shorthanded centre wins only about 46% of draws, the
 power-play centre about 55%, and some centres keep drawing against the league's best. So every regular-season faceoff
@@ -6,7 +6,7 @@ of this season and last goes into one logistic model (seconds don't matter here,
 each player who takes draws (+1 for the home man, -1 for the visitor), plus home ice, the home side's manpower
 (power play / penalty kill) and the zone, ridge-penalized (C = 0.1, chosen on held-out half-seasons of 2023-26).
 
-For each draw, the expected win for a player is the chance that an AVERAGE faceoff man (the draw-weighted mean rating)
+For each draw, the expected win for a player is the chance that an AVERAGE faceoff player (the draw-weighted mean rating)
 wins against this opponent, at this end of the ice, at this manpower, home or away. Summed per game that is `fo_xw`;
 a player's adjusted win share is 50 + 100 * (won - fo_xw) / draws.
 
@@ -116,22 +116,22 @@ def fit(f: pl.DataFrame) -> tuple[dict[int, float], np.ndarray, float]:
 @cache
 def draws(season: int) -> pl.DataFrame:
     """Every regular-season draw of the season, one row per taker: game_id, player_id, won, xw (the chance an average
-    faceoff man would win it in his place), side (S strong, W weak, C centre ice, None when his hand or the spot is
+    faceoff player would win it in his place), side (S strong, W weak, C centre ice, None when his hand or the spot is
     unknown) and spot (D/N/O + L/R from his side looking up ice, or C)."""
     now = _draws(season)
     if now.is_empty():
         return pl.DataFrame(schema={"game_id": pl.Int64, "player_id": pl.Int64, "won": pl.Boolean, "xw": pl.Float64, "side": pl.Utf8, "spot": pl.Utf8})
     both = pl.concat([x for x in (_draws(season - 1), now) if not x.is_empty()])
     skill, ctx_w, b = fit(both)
-    # The average faceoff man: every draw counts both of the players in it.
+    # The average faceoff player: every draw counts both of the players in it.
     takers = pl.concat([both["hp"], both["ap"]])
     mu = float(np.mean([skill[p] for p in takers]))
     s_h = np.array([skill[p] for p in now["hp"]])
     s_a = np.array([skill[p] for p in now["ap"]])
     base = b + _context(now) @ ctx_w
     sig = lambda z: 1 / (1 + np.exp(-z))
-    home_xw = sig(base + mu - s_a)        # an average man in the home player's spot (with the home player's hand)
-    away_xw = 1 - sig(base + s_h - mu)    # an average man in the visiting player's spot
+    home_xw = sig(base + mu - s_a)        # an average player in the home player's spot (with the home player's hand)
+    away_xw = 1 - sig(base + s_h - mu)    # an average player in the visiting player's spot
     side = lambda c: pl.when(pl.col("hdot") == "C").then(pl.lit("C")).when(pl.col(c) == 1).then(pl.lit("S")).when(pl.col(c) == -1).then(pl.lit("W")).otherwise(None)
     zone_flip = pl.col("hz").replace({"O": "D", "D": "O"})
     spot = lambda z, dot: pl.when(pl.col("hdot") == "C").then(pl.lit("C")).when(pl.col("hdot").is_null()).then(None).otherwise(z + dot)
@@ -142,7 +142,7 @@ def draws(season: int) -> pl.DataFrame:
 
 
 def expected(season: int) -> pl.DataFrame:
-    """game_id, player_id, fo_xw: draws an average faceoff man would have won in this player's draws that game."""
+    """game_id, player_id, fo_xw: draws an average faceoff player would have won in this player's draws that game."""
     d = draws(season)
     if d.is_empty():
         return pl.DataFrame(schema={"game_id": pl.Int64, "player_id": pl.Int64, "fo_xw": pl.Float64})

@@ -4,7 +4,7 @@ A skater's night is the sum of four parts, in goal-sized units:
   scoresheet   his share of the goals he scored or set up (scorer 40%, first assist 35%, second assist 25%, at half
                weight), a quarter of the expected goals of his own shots, penalties drawn minus taken (a minor is
                worth 0.16 goals to the other team: measured 0.156-0.171 net expected goals per minor over 2023-25)
-               and faceoffs won beyond what an average faceoff man would have won in his draws (the dot, which side
+               and faceoffs won beyond what an average faceoff player would have won in his draws (the dot, which side
                of it he was on, who he faced: faceoffs.py), each draw won or lost being worth 0.006 expected goals
                over the next 20 seconds, so a draw won counts 0.012 above a lost one (KJ, 2026-12-28);
   5-on-5 play  chances for minus against with him on the ice, half against league average (score-and-venue

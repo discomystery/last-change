@@ -37,7 +37,7 @@ def _rate(num: str, den: str, mult: float = 3600.0):
 
 def _faceoffs(s):
     """Share of draws he would win against average opposition in even spots: 50 plus his wins above what an average
-    faceoff man would have won against the same opponents, at the same manpower and end of the ice (faceoffs.py)."""
+    faceoff player would have won against the same opponents, at the same manpower and end of the ice (faceoffs.py)."""
     return 50 + 100 * (s[..., C["fow"]] - s[..., C["fo_xw"]]) / (s[..., C["fow"]] + s[..., C["fol"]])
 
 

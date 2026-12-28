@@ -3,7 +3,7 @@
 KJ, 2026-12-28 (thread "Research faceoff win expectations by location"; he picked option B, "In the circle", with much
 shorter help text, plus option C, the rink of dots). For every skater with `MIN_DRAWS` regular-season draws this
 season: draws won and taken on his strong side (the dot on his stick side looking up ice), his weak side and at centre
-ice, each beside what an average faceoff man would have won in the same draws (`faceoffs.draws` xw: same dots, sides
+ice, each beside what an average faceoff player would have won in the same draws (`faceoffs.draws` xw: same dots, sides
 and opponents), with an 80% range on his win rate; how often his draws were on his strong side, against the middle
 half of regular takers (a coaching and line-up choice, shown as a neutral slider); and the nine dots with his record
 on each, from his side of the ice (D/N/O zone + L/R looking up ice, C centre). This season only (figures are this
