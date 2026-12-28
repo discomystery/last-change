@@ -1,0 +1,108 @@
+---
+// Live page "What stands out" (KJ, 2026-12-28, thread "Build richer live game pages": points of intrigue as the game
+// goes). Drawn in the browser from the live file's `notes` (pipeline/live/flags.py): the flagged sentences, strongest
+// first; this game against every game of this season and last at the same minute (lanes: hatched band = the middle 80%
+// of games, tick = the typical game, dot = tonight); each team's shots against what it usually makes against this
+// opponent at tonight’s score; skaters well off their usual shooting for the ice time they've had; goalies so far.
+interface Props { away: string; home: string }
+const { away, home } = Astro.props;
+---
+<div class="lso" id="lso" data-away={away} data-home={home}>
+  <p class="lso-wait" id="lso-wait">Flags start a few minutes into the game, once there is something to compare.</p>
+  <ul class="lso-items" id="lso-items" aria-live="polite"></ul>
+  <div class="lso-grid">
+    <div class="card lso-pace" id="lso-pace" hidden>
+      <h3 class="h">This game against others</h3>
+      <p class="lso-sub" id="lso-pace-sub"></p>
+      <div id="lso-lanes"></div>
+    </div>
+    <div class="card lso-teams" id="lso-teams" hidden>
+      <h3 class="h">Shooting so far</h3>
+      <div id="lso-tm"></div>
+      <div id="lso-sh"></div>
+    </div>
+    <div class="card lso-net" id="lso-net" hidden>
+      <h3 class="h">In net</h3>
+      <div id="lso-gk"></div>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  .lso-wait { font: 400 15px/1.5 var(--body); color: var(--ink-3); margin: 0; }
+  .lso-items { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: 10px; }
+  .lso-items li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; font: 400 16px/1.5 var(--body); color: var(--ink); }
+  .lso-items .chip { margin-right: 8px; vertical-align: 2px; }
+  .lso-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .lso-pace { grid-row: span 2; }
+  .lso .h { font: 600 20px/1.15 var(--display); margin: 0 0 6px; }
+  .lso-sub { font: 400 14px/1.5 var(--body); color: var(--ink-2); margin: 0 0 10px; }
+  .lso-lane { margin: 0 0 12px; }
+  .lso-lane-top { display: flex; justify-content: space-between; gap: 8px; font: 500 14px var(--ui); color: var(--ink-2); }
+  .lso-lane-top b { color: var(--ink); font-weight: 700; }
+  .lso-lane-top small { font: 500 12px var(--ui); color: var(--ink-3); }
+  .lso-lane-track { position: relative; height: 14px; margin-top: 5px; background: var(--track); border-radius: 99px; }
+  .lso-lane-band { position: absolute; top: 0; bottom: 0; background: var(--luck); border-radius: 99px; }
+  .lso-lane-tick { position: absolute; top: 1px; bottom: 1px; width: 2px; margin-left: -1px; background: color-mix(in oklab, var(--ink) 50%, transparent); }
+  .lso-lane-dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); }
+  .lso-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 0; border-top: 1px solid var(--rule); font: 500 14px/1.35 var(--ui); color: var(--ink-2); }
+  .lso-row:first-child { border-top: 0; }
+  .lso-row b { color: var(--ink); }
+  .lso-row .lso-dk { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--team); margin-right: 6px; vertical-align: 1px; }
+  .lso-row small { grid-column: 1 / -1; font: 400 13px/1.4 var(--ui); color: var(--ink-3); }
+  .lso-mini { font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); margin: 14px 0 2px; }
+  @media (max-width: 899px) { .lso-grid { grid-template-columns: 1fr; } .lso-pace { grid-row: auto; } }
+</style>
+
+<script>
+  const root = document.getElementById('lso');
+  if (root) {
+    const away = root.dataset.away!, home = root.dataset.home!;
+    const $ = (id: string) => document.getElementById(id)!;
+    const LABEL: Record<string, [string, string]> = { sog: ['Shots on goal', 'both teams'], att: ['Shot attempts', 'both teams'], xg: ['Expected goals', 'both teams'], goals: ['Goals', 'both teams'],
+      hits: ['Hits', 'both teams'], pens: ['Penalties', 'both teams'], gap: ['Gap in shots on goal', 'between the teams'] };
+    const pctWord = (p: number) => (p >= 50 ? `more than in ${Math.round(p)}% of games` : `fewer than in ${Math.round(100 - p)}% of games`);
+    const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+    function draw(f: any) {
+      const n = f?.notes;
+      if (!n) return;
+      const items = n.items ?? [];
+      $('lso-items').innerHTML = items.slice(0, 8).map((i: any) => `<li><span class="chip">${esc(i.tag)}</span>${esc(i.text)}</li>`).join('');
+      ($('lso-wait') as HTMLElement).hidden = items.length > 0 || (n.at ?? 0) >= 600;
+      if (!items.length && (n.at ?? 0) >= 600) { $('lso-wait').textContent = 'Nothing out of the ordinary so far.'; ($('lso-wait') as HTMLElement).hidden = false; }
+      // pace lanes
+      const pace = (n.pace ?? []).filter((p: any) => p.k !== 'goals');
+      ($('lso-pace') as HTMLElement).hidden = !pace.length;
+      if (pace.length) {
+        const at = pace[0].at;
+        $('lso-pace-sub').textContent = `Where this game stands after ${Math.floor(at / 60)} minutes, among every game of this season and last at the same point.`;
+        $('lso-lanes').innerHTML = pace.map((p: any) => {
+          const max = Math.max(p.hi * 1.35, p.v * 1.08, 1);
+          const pos = (v: number) => `${Math.min(100, (100 * v) / max).toFixed(1)}%`;
+          const val = p.k === 'xg' ? p.v.toFixed(2) : p.v;
+          return `<div class="lso-lane" data-tip="${LABEL[p.k][0]}, ${LABEL[p.k][1]}: ${val}, ${pctWord(p.pct)} at this point. Typical: ${p.k === 'xg' ? p.med.toFixed(2) : p.med}. Most games: ${p.k === 'xg' ? p.lo.toFixed(1) : p.lo} to ${p.k === 'xg' ? p.hi.toFixed(1) : p.hi}.">
+            <div class="lso-lane-top"><span>${LABEL[p.k][0]} <b>${val}</b></span><small>${p.pct >= 80 || p.pct <= 20 ? pctWord(p.pct) : 'about usual'}</small></div>
+            <div class="lso-lane-track"><span class="lso-lane-band" style="left:${pos(p.lo)};width:calc(${pos(p.hi)} - ${pos(p.lo)})"></span><span class="lso-lane-tick" style="left:${pos(p.med)}"></span><span class="lso-lane-dot" style="left:${pos(p.v)}"></span></div></div>`;
+        }).join('');
+      }
+      // teams and shooters
+      const tm = n.teams ?? [];
+      const sh = (n.shooters ?? []) as any[];
+      ($('lso-teams') as HTMLElement).hidden = !tm.length;
+      const name = (id: number) => f.full?.[id] ?? f.names?.[id] ?? String(id);
+      $('lso-tm').innerHTML = tm.map((t: any) => `<div class="lso-row t-${t.h ? 'home' : 'away'}"><span><span class="lso-dk"></span>${t.h ? home : away} <b>${t.sog}</b> shots on goal</span><span>usual about <b>${Math.round(t.sog_x)}</b></span>
+        <small>Expected goals ${t.xg.toFixed(2)}, usual about ${t.xg_x.toFixed(2)} against this opponent at tonight’s score.</small></div>`).join('');
+      const quiet = sh.filter((s) => s.sog === 0 && s.x >= 1.5).sort((a, b) => b.x - a.x).slice(0, 4);
+      const busy = sh.filter((s) => s.sog >= 3 && s.sog >= 2 * s.x).sort((a, b) => b.sog - b.x - (a.sog - a.x)).slice(0, 4);
+      const row = (s: any) => `<div class="lso-row t-${s.h ? 'home' : 'away'}"><span><span class="lso-dk"></span>${esc(name(s.id))}</span><span><b>${s.sog}</b> · usual ${s.x.toFixed(1)}</span></div>`;
+      $('lso-sh').innerHTML = (busy.length ? `<p class="lso-mini">Shooting more than usual</p>${busy.map(row).join('')}` : '') + (quiet.length ? `<p class="lso-mini">No shots on goal yet</p>${quiet.map(row).join('')}` : '');
+      // goalies
+      const gk = (n.goalies ?? []) as any[];
+      ($('lso-net') as HTMLElement).hidden = !gk.length;
+      $('lso-gk').innerHTML = gk.map((g) => `<div class="lso-row t-${g.h ? 'home' : 'away'}"><span><span class="lso-dk"></span>${esc(name(g.id))}</span><span><b>${g.sa - g.ga}</b> of ${g.sa} saved</span>
+        <small>Expected goals against ${g.xga.toFixed(2)}, ${g.gsax >= 0 ? `${g.gsax.toFixed(1)} saved above` : `${Math.abs(g.gsax).toFixed(1)} below`} what an average goalie would have done.</small></div>`).join('');
+    }
+    document.addEventListener('lc-live-file', (e: Event) => draw((e as CustomEvent).detail));
+    if ((window as any).lcLiveFile) draw((window as any).lcLiveFile);
+  }
+</script>

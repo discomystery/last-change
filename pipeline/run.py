@@ -92,6 +92,11 @@ def update(season: int) -> dict:
         out["nhl_previews"] = nhl_previews.update(season)  # NHL.com's projected starting goalies for today's games
     out["export"] = site_json.run(season)
     if season == CURRENT_SEASON:
+        from pipeline.live import reference
+        try:
+            out["live_ref"] = reference.save(season)  # what the live feed compares a game in progress with (models/live_ref.json)
+        except Exception as e:  # the live page's extras must never stop the nightly update
+            out["live_ref"] = f"failed: {e!r}"
         from pipeline.export import roster_check
         out["roster_check"] = roster_check.run(season)  # every listed player has a page; the workflow opens an issue if not
     from pipeline.metrics import drift, rapm

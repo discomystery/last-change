@@ -8,6 +8,10 @@ import Section from '../../components/Section.astro';
 import Rink from '../../components/Rink.astro';
 import GameTrail from '../../components/GameTrail.astro';
 import GameFlow from '../../components/GameFlow.astro';
+import SectionNav from '../../components/SectionNav.astro';
+import LiveStandout from '../../components/LiveStandout.astro';
+import LiveLineup from '../../components/LiveLineup.astro';
+import LiveFaceoffs from '../../components/LiveFaceoffs.astro';
 import '../../styles/blocks.css';
 import { matchupPaint } from '../../lib/teams';
 import { LIVE_FEED, liveWindow } from '../../lib/live';
@@ -27,6 +31,8 @@ const colours = matchupPaint(away, home);
 const colourCss = `:root{--away:${colours.away};--home:${colours.home}}.t-away{--team:var(--away)}.t-home{--team:var(--home)}`;
 const dateStr = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date(g.start));
 const hasPreview = previewIndex.some((p) => p.id === g.id);
+const nick = Object.fromEntries([away, home].map((a) => [a, T[a]?.nick ?? a]));
+const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow'], ['lineups', 'Lineups'], ['faceoffs', 'Faceoffs']];
 ---
 <Base section="games" title={`${away} at ${home}, live`} description={`${T[away]?.name ?? away} at ${T[home]?.name ?? home}: every shot and chance as the game goes.`}>
   <style is:inline set:html={colourCss}></style>
@@ -40,10 +46,24 @@ const hasPreview = previewIndex.some((p) => p.id === g.id);
     </GameTrail>
   </section>
 
+  <SectionNav items={nav} />
+
+  <Section id="standout" title="What stands out" placeholder={false} takeaway="What is out of the ordinary so far: this game against every game of this season and last at the same point, each team’s shots against what it usually makes against this opponent, players well off their usual pace, faceoffs against what the faceoff model expected, and, once a period’s shifts are in, lines and pairs that are new, blended or getting unusual zone starts.">
+    <LiveStandout away={away} home={home} />
+  </Section>
+
   <Section id="flow" title="Game flow" placeholder={false} lead takeaway="Every shot on goal or wide of the net so far, in game time, and where it came from. It updates every couple of minutes and runs a few minutes behind the broadcast.">
     <p class="lv-note" id="lv-note">Chances here are a first read, rated before the NHL has posted who was on the ice. The post-game page has the full numbers, Swing and report cards once the game is over.</p>
     <GameFlow id={g.id} away={away} home={home} awayName={T[away]?.name ?? away} homeName={T[home]?.name ?? home} score={[0, 0]} end="REG" live={LIVE_FEED!} />
     <p class="lv-made" id="lv-made" aria-live="polite"></p>
+  </Section>
+
+  <Section id="lineups" title="Lineups" placeholder={false} takeaway="Each club’s lines and pairs by sweater number, so you can tell which line just came over the boards, with how each usually does. Tap the numbers you see on the ice to find out how often that group plays together. After each period, the NHL’s shift reports show what has been new tonight.">
+    <LiveLineup id={g.id} away={away} home={home} nick={nick} />
+  </Section>
+
+  <Section id="faceoffs" title="Faceoffs" placeholder={false} takeaway="Tonight’s draws against what the faceoff model expected, and a calculator for any matchup on any dot.">
+    <LiveFaceoffs away={away} home={home} nick={nick} />
   </Section>
 </Base>
 

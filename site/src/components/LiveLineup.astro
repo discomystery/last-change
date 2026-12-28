@@ -1,0 +1,271 @@
+---
+// Live page "Lineups" (KJ, 2026-12-28, thread "Build richer live game pages"): each club's usual lines and pairs as
+// sweater numbers, so a line coming over the boards can be placed at a glance (NHL.com's projected lines for tonight when
+// its preview had them), each with its usual chances for and against at 5-on-5 and its line score; then "Who's out
+// there?": tap the numbers you can see and it says how often that group has played together this season, whose line it
+// usually is and how it does. Once a period's shifts are in (live feed `notes.lines`), every line says whether it has
+// been together tonight, and new, blended or rare groups are listed. Data: lineups/{club}.json (pipeline/live/reference.py)
+// read at build time and embedded; tonight's part from the live file (`lc-live-file`).
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+
+interface Props { id: number; away: string; home: string; nick: Record<string, string> }
+const { id, away, home, nick } = Astro.props;
+const read = (p: string) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null);
+const data = resolve(process.cwd(), 'public/data');
+const lu: Record<string, any> = {};
+for (const a of [away, home]) lu[a] = read(resolve(data, 'lineups', `${a}.json`));
+const pv = read(resolve(data, 'previews', `${id}.json`));
+const nhl: Record<string, any> = pv?.nhl_lineup?.teams ?? {};
+const has = lu[away] || lu[home];
+// what the browser needs: numbers, names and positions, usual and projected lines, every group used this season
+const embed = Object.fromEntries([away, home].filter((a) => lu[a]).map((a) => [a, {
+  roster: lu[a].roster, usual: lu[a].usual, units: lu[a].units, gp: lu[a].gp, oz: lu[a].players_oz,
+  nhl: nhl[a] ? { lines: nhl[a].lines.map((l: any[]) => l.map((p) => p.id)), pairs: nhl[a].pairs.map((l: any[]) => l.map((p) => p.id)),
+    names: Object.fromEntries([...nhl[a].lines, ...nhl[a].pairs].flat().map((p: any) => [p.id, p.name])) } : null,
+}]));
+---
+{has && (
+  <div class="llu" id="llu" data-away={away} data-home={home}>
+    <script type="application/json" id="llu-data" set:html={JSON.stringify({ teams: embed, nick })}></script>
+    <div class="pick llu-pick">
+      <span>Show</span>
+      <select id="llu-team" aria-label="Team">{[away, home].filter((a) => lu[a]).map((a) => <option value={a}>{nick[a] ?? a}</option>)}</select>
+      <select id="llu-src" aria-label="Which lines"><option value="usual">usual lines</option><option value="nhl">NHL.com projection</option></select>
+    </div>
+    <p class="llu-sub" id="llu-sub"></p>
+    <div class="llu-sheet" id="llu-sheet" aria-live="polite"></div>
+    <div class="llu-tonight" id="llu-tonight" hidden></div>
+
+    <div class="card llu-who">
+      <h3 class="h">Who’s out there?</h3>
+      <p class="llu-hint">Tap the numbers you can see on the ice, up to three forwards and two defensemen.</p>
+      <div class="llu-nums" id="llu-nums"></div>
+      <div class="llu-res" id="llu-res" aria-live="polite"><p class="llu-empty">Pick two or more players to see how often they’ve played together.</p></div>
+      <button type="button" class="pill llu-clear" id="llu-clear" hidden>Clear</button>
+    </div>
+    <Gloss label="Where these come from">
+      <p class="note">Usual lines and pairs are the groups each club has played together most at 5-on-5 over its last ten games, numbered the way the team pages number them. Chances are expected goals for and against per 60 minutes at 5-on-5 with the whole group on the ice, this season. The line score allows for the opponents each line has faced: 100 is average for its line number. Games together count a game when the group played a minute or more together at 5-on-5. Tonight’s groups come from the NHL’s shift reports, which arrive after each period.</p>
+    </Gloss>
+  </div>
+)}
+
+<style is:global>
+  .llu-pick { margin-top: 4px; }
+  .llu-sub { font: 400 15px/1.5 var(--body); color: var(--ink-2); margin: 0 0 12px; }
+  .llu-sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+  .llu-col { display: grid; gap: 10px; align-content: start; }
+  .llu-row { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 10px 12px 10px; }
+  .llu-row.dim { opacity: 0.55; }
+  .llu-row.sel { box-shadow: 0 0 0 2px var(--ink-3); }
+  .llu-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .llu-lab { font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); }
+  .llu-stat { font: 500 13px var(--ui); color: var(--ink-3); text-align: right; }
+  .llu-stat b { color: var(--ink); font-weight: 600; }
+  .llu-sw { display: flex; gap: 6px; }
+  .llu-row[data-k="D"] .llu-sw { max-width: 66%; }
+  .llu-j { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
+  .llu-j svg { width: 100%; max-width: 74px; height: auto; display: block; }
+  .llu-j .llu-jy { fill: color-mix(in oklab, var(--team) 16%, var(--sheet)); stroke: var(--team); stroke-width: 2.5; }
+  .llu-j.on .llu-jy { fill: var(--team); }
+  .llu-j text { font: 700 30px var(--ui); fill: var(--ink); text-anchor: middle; }
+  .llu-j.on text { fill: var(--sheet); }
+  .llu-j .llu-nm { font: 500 12px/1.2 var(--ui); color: var(--ink-2); margin-top: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .llu-chip { display: inline-block; font: 600 11px var(--ui); letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: var(--track); color: var(--ink-2); margin-left: 6px; }
+  .llu-chip.warn { background: var(--ink); color: var(--sheet); }
+  .llu-night { font: 400 13px/1.4 var(--ui); color: var(--ink-2); margin-top: 6px; }
+  .llu-tonight { margin-top: 14px; }
+  .llu-tonight h4 { font: 600 18px/1.2 var(--display); margin: 0 0 8px; }
+  .llu-tonight ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .llu-tonight li { font: 400 14px/1.45 var(--ui); color: var(--ink-2); }
+  .llu-tonight li b { color: var(--ink); }
+  .llu-who { margin-top: 18px; }
+  .llu-who > .h { font: 600 20px/1.15 var(--display); margin: 0 0 4px; }
+  .llu-hint { font: 400 15px/1.5 var(--body); color: var(--ink-2); margin: 0 0 10px; }
+  .llu-nums { display: grid; gap: 8px; }
+  .llu-grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .llu-grp .eyebrow { width: 100%; }
+  .llu-nb { min-width: 46px; height: 44px; border-radius: 10px; border: 1.5px solid color-mix(in oklab, var(--team) 55%, transparent); background: var(--sheet); font: 700 18px var(--ui); color: var(--ink); cursor: pointer; padding: 0 6px; }
+  .llu-nb.on { background: var(--team); color: var(--sheet); border-color: var(--team); }
+  .llu-nb small { display: block; font: 500 10px var(--ui); color: inherit; opacity: 0.75; margin-top: -2px; max-width: 5.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .llu-res { margin-top: 12px; font: 400 15px/1.5 var(--ui); color: var(--ink-2); }
+  .llu-res b { color: var(--ink); }
+  .llu-res .llu-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
+  .llu-tile { background: var(--ice); border-radius: 10px; padding: 8px 10px; }
+  .llu-tile .eyebrow { display: block; }
+  .llu-tile b { font: 600 20px var(--ui); }
+  .llu-res ul { margin: 6px 0 0; padding-left: 18px; }
+  .llu-res > p + p, .llu-res .llu-tiles + p + p { margin-top: 14px; }
+  .llu-res p { margin: 6px 0; }
+  .llu-empty { color: var(--ink-3); margin: 0; }
+  .llu-clear { margin-top: 10px; }
+  .llu-clear[hidden] { display: none; }
+  @media (max-width: 899px) { .llu-sheet { grid-template-columns: 1fr; } .llu-row[data-k="D"] .llu-sw { max-width: none; } }
+  @media (max-width: 899px) and (min-width: 600px) { .llu-col { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 380px) { .llu-j text { font-size: 26px; } .llu-nb { min-width: 42px; } }
+</style>
+
+<script>
+  const host = document.getElementById('llu');
+  if (host) {
+    const D = JSON.parse(document.getElementById('llu-data')!.textContent!);
+    const teamSel = document.getElementById('llu-team') as HTMLSelectElement;
+    const srcSel = document.getElementById('llu-src') as HTMLSelectElement;
+    const sheet = document.getElementById('llu-sheet')!;
+    const sub = document.getElementById('llu-sub')!;
+    const tonightBox = document.getElementById('llu-tonight')!;
+    const nums = document.getElementById('llu-nums')!;
+    const res = document.getElementById('llu-res')!;
+    const clear = document.getElementById('llu-clear') as HTMLButtonElement;
+    const side = (a: string) => (a === host.dataset.home ? 'home' : 'away');
+    const mine = localStorage.getItem('lc-team');
+    if (mine && D.teams[mine]) teamSel.value = mine;
+    let picked = new Set<number>();
+    let live: any = null;
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+    const key = (ids: number[]) => [...ids].sort((a, b) => a - b).join('-');
+    const T = () => D.teams[teamSel.value];
+    const isD = (pid: number) => T().roster[pid]?.[3] === 'D';
+    const last = (pid: number) => T().roster[pid]?.[2] ?? (T().nhl?.names?.[pid] ?? '').split(' ').slice(1).join(' ');
+    const num = (pid: number) => T().roster[pid]?.[0] ?? '?';
+    const jersey = (pid: number) => `<button type="button" class="llu-j${picked.has(pid) ? ' on' : ''}" data-p="${pid}" aria-pressed="${picked.has(pid)}" aria-label="${num(pid)} ${last(pid)}">
+      <svg viewBox="0 0 80 64" aria-hidden="true"><path class="llu-jy" d="M26 4 L14 8 L2 22 L10 32 L18 26 L18 60 L62 60 L62 26 L70 32 L78 22 L66 8 L54 4 Q40 14 26 4 Z"/><text x="40" y="51">${num(pid)}</text></svg>
+      <span class="llu-nm">${last(pid)}</span></button>`;
+    const per60 = (u: number[] | undefined) => (u && u[1] ? { f: (u[4] / u[1]) * 3600, a: (u[5] / u[1]) * 3600 } : null);
+    function tonightOf(ids: number[]) {
+      const t = live?.notes?.lines?.teams?.find((x: any) => x.h === (side(teamSel.value) === 'home' ? 1 : 0));
+      if (!t) return null;
+      const k = key(ids);
+      const g = t.groups.find((g: any) => key(g.ids) === k);
+      return { t, g };
+    }
+    function lineCard(label: string, ids: number[], kind: string, stat: any) {
+      const u = T().units[key(ids)];
+      const p = per60(u);
+      const bits = [] as string[];
+      if (stat?.score != null) bits.push(`Line score <b>${stat.score}</b>`);
+      if (p) bits.push(`<b>${p.f.toFixed(2)}</b>–<b>${p.a.toFixed(2)}</b> xG/60`);
+      const tn = tonightOf(ids);
+      let night = '';
+      if (live?.notes?.lines) {
+        if (tn?.g) night = `Tonight: ${clock(tn.g.sec)} together at 5-on-5${tn.g.pace ? `, ${tn.g.pace >= 1.4 ? 'well above' : tn.g.pace <= 0.6 ? 'well below' : 'about'} its usual pace` : ''}.`;
+        else {
+          const apart = tn?.t.apart.find((a: any) => key(a.ids) === key(ids));
+          const played = live.notes.toi ?? {};
+          const all = ids.every((p) => played[p] != null);
+          night = apart ? 'Tonight: split up, all dressed but rarely together.' : all ? 'Tonight: not together as a group so far.' : `Tonight: ${ids.filter((p) => played[p] == null).map((p) => `${num(p)} ${last(p)}`).join(' and ')} not in the lineup.`;
+        }
+      }
+      return `<div class="llu-row t-${side(teamSel.value)}" data-k="${kind}">
+        <div class="llu-head"><span class="llu-lab">${label}${u ? ` · ${u[0]} games` : ''}</span><span class="llu-stat">${bits.join(' · ')}</span></div>
+        <div class="llu-sw">${ids.map(jersey).join('')}</div>
+        ${night ? `<p class="llu-night">${night}</p>` : ''}</div>`;
+    }
+    function drawSheet() {
+      const t = T();
+      const nhl = srcSel.value === 'nhl' && t.nhl;
+      srcSel.querySelector('option[value="nhl"]')!.toggleAttribute('disabled', !t.nhl);
+      if (srcSel.value === 'nhl' && !t.nhl) srcSel.value = 'usual';
+      let F: [string, number[], any][], Dp: [string, number[], any][];
+      if (nhl) {
+        F = t.nhl.lines.map((l: number[], i: number) => [`Line ${i + 1}`, l, null]);
+        Dp = t.nhl.pairs.map((l: number[], i: number) => [`Pair ${i + 1}`, l, null]);
+        sub.textContent = 'How NHL.com projected tonight’s lines and pairs, before the game.';
+      } else {
+        const u = t.usual as any[];
+        F = u.filter((x) => x.label.startsWith('L')).map((x) => [`Line ${x.label.slice(1)}`, x.unit.split('-').map(Number), x]);
+        Dp = u.filter((x) => x.label.startsWith('P')).map((x) => [`Pair ${x.label.slice(1)}`, x.unit.split('-').map(Number), x]);
+        sub.textContent = `The ${D.nick[teamSel.value] ?? teamSel.value}’ most-used lines and pairs over their last ten games.`;
+      }
+      sheet.innerHTML = `<div class="llu-col">${F.map(([l, ids, s]) => lineCard(l, ids, 'F', s)).join('')}</div><div class="llu-col">${Dp.map(([l, ids, s]) => lineCard(l, ids, 'D', s)).join('')}</div>`;
+      drawTonight();
+    }
+    function drawTonight() {
+      const t = live?.notes?.lines?.teams?.find((x: any) => x.h === (side(teamSel.value) === 'home' ? 1 : 0));
+      const thru = live?.notes?.thru;
+      if (!t || !thru) { tonightBox.hidden = true; return; }
+      const odd = t.groups.filter((g: any) => !g.usual && g.sec >= 120);
+      const words = (ids: number[]) => ids.map((p) => `${num(p)} ${last(p)}`).join(', ');
+      const when = thru >= 4 ? 'tonight' : `through ${['', 'one period', 'two periods', 'three periods'][thru]}`;
+      const lis = odd.map((g: any) => {
+        const tag = g.near ? `a blend of the usual ${g.near}` : g.gp === 0 ? 'new this season' : g.gp <= 3 ? `together in only ${g.gp} of ${g.team_gp} games` : `together in ${g.gp} games this season`;
+        return `<li><b>${words(g.ids)}</b>: ${clock(g.sec)} at 5-on-5, ${tag}.</li>`;
+      });
+      tonightBox.hidden = !lis.length;
+      tonightBox.innerHTML = `<h4>Other groups ${when}</h4><ul>${lis.join('')}</ul>`;
+    }
+    function drawNums() {
+      const r = T().roster as Record<string, any[]>;
+      const ids = Object.keys(r).map(Number).filter((p) => r[p][3] !== 'G').sort((a, b) => (r[a][0] ?? 99) - (r[b][0] ?? 99));
+      const grp = (label: string, list: number[]) => `<div class="llu-grp t-${side(teamSel.value)}"><span class="eyebrow">${label}</span>${list.map((p) =>
+        `<button type="button" class="llu-nb${picked.has(p) ? ' on' : ''}" data-p="${p}" aria-pressed="${picked.has(p)}">${r[p][0] ?? '?'}<small>${r[p][2]}</small></button>`).join('')}</div>`;
+      nums.innerHTML = grp('Forwards', ids.filter((p) => !isD(p))) + grp('Defensemen', ids.filter(isD));
+    }
+    function result() {
+      clear.hidden = !picked.size;
+      const sel = [...picked];
+      const f = sel.filter((p) => !isD(p)), d = sel.filter(isD);
+      if (sel.length < 2) { res.innerHTML = '<p class="llu-empty">Pick two or more players to see how often they’ve played together.</p>'; return; }
+      const t = T();
+      const out: string[] = [];
+      const label = (ids: number[], kind: string) => {
+        const u = (t.usual as any[]).filter((x) => x.label.startsWith(kind === 'F' ? 'L' : 'P'));
+        const exact = u.find((x) => x.unit.split('-').map(Number).sort().join('-') === [...ids].sort().join('-'));
+        if (exact) return `their usual ${kind === 'F' ? 'line' : 'pair'} ${exact.label.slice(1)}`;
+        const near = u.find((x) => x.unit.split('-').map(Number).filter((p: number) => ids.includes(p)).length >= Math.min(2, ids.length) && ids.length >= 2);
+        return near ? `close to their usual ${kind === 'F' ? 'line' : 'pair'} ${near.label.slice(1)}` : null;
+      };
+      for (const [ids, kind] of [[f, 'F'], [d, 'D']] as [number[], string][]) {
+        if (ids.length < 2) continue;
+        const names = ids.map((p) => `${num(p)} ${last(p)}`).join(', ');
+        const full = (kind === 'F' && ids.length === 3) || (kind === 'D' && ids.length === 2);
+        const units = Object.entries(t.units as Record<string, number[]>).filter(([k]) => { const s = k.split('-').map(Number); return ids.every((p) => s.includes(p)) && (s.length === (kind === 'F' ? 3 : 2)); });
+        const lab = label(ids, kind);
+        if (full) {
+          const u = t.units[key(ids)];
+          const tn = tonightOf(ids);
+          const p = per60(u);
+          out.push(`<p><b>${names}</b>${lab ? `: ${lab}` : ''}.</p>`);
+          if (!u) out.push(`<p>They haven’t played a minute together at 5-on-5 in any of the ${t.gp} games before tonight.</p>`);
+          else {
+            const oz = u[2] + u[3] ? Math.round((100 * u[2]) / (u[2] + u[3])) : null;
+            out.push(`<div class="llu-tiles"><div class="llu-tile"><span class="eyebrow">Games together</span><b>${u[0]}</b> of ${t.gp}</div>
+              <div class="llu-tile"><span class="eyebrow">5-on-5 time</span><b>${clock(u[1])}</b></div>
+              <div class="llu-tile"><span class="eyebrow">xGF/60 – xGA/60</span><b>${p!.f.toFixed(2)}–${p!.a.toFixed(2)}</b></div>
+              <div class="llu-tile"><span class="eyebrow">Goals</span><b>${u[6]}–${u[7]}</b></div>
+              ${oz != null ? `<div class="llu-tile"><span class="eyebrow">OZ faceoffs</span><b>${oz}%</b> of ${u[2] + u[3]}</div>` : ''}</div>`);
+          }
+          if (tn?.g) out.push(`<p>Tonight: <b>${clock(tn.g.sec)}</b> together at 5-on-5, chances ${tn.g.xgf.toFixed(2)}–${tn.g.xga.toFixed(2)}, offensive-zone faceoffs ${tn.g.oz} of ${tn.g.oz + tn.g.dz}.</p>`);
+        } else {
+          const tot = units.reduce((s, [, u]) => s + u[1], 0);
+          const top = units.sort((a, b) => b[1][1] - a[1][1]).slice(0, 3);
+          out.push(`<p><b>${names}</b> have shared the ice in ${units.length} different ${kind === 'F' ? 'trios' : 'pairs'} this season, <b>${clock(tot)}</b> at 5-on-5 in all${lab ? `, ${lab}` : ''}.</p>`);
+          if (top.length) out.push(`<ul>${top.map(([k, u]) => `<li>with ${k.split('-').map(Number).filter((p) => !ids.includes(p)).map((p) => `${num(p)} ${last(p)}`).join(', ')}: ${u[0]} games, ${clock(u[1])}</li>`).join('')}</ul>`);
+        }
+      }
+      if (!out.length) out.push('<p class="llu-empty">Pick at least two forwards or two defensemen.</p>');
+      res.innerHTML = out.join('');
+    }
+    function toggle(p: number) {
+      if (picked.has(p)) picked.delete(p);
+      else {
+        const same = [...picked].filter((q) => isD(q) === isD(p));
+        if (same.length >= (isD(p) ? 2 : 3)) picked.delete(same[0]);
+        picked.add(p);
+      }
+      drawSheet(); drawNums(); result();
+    }
+    host.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('[data-p]') as HTMLElement | null;
+      if (b) toggle(Number(b.dataset.p));
+    });
+    clear.addEventListener('click', () => { picked.clear(); drawSheet(); drawNums(); result(); });
+    teamSel.addEventListener('change', () => { picked.clear(); drawSheet(); drawNums(); result(); });
+    srcSel.addEventListener('change', drawSheet);
+    document.addEventListener('lc-live-file', (e: Event) => { live = (e as CustomEvent).detail; drawSheet(); result(); });
+    if ((window as any).lcLiveFile) live = (window as any).lcLiveFile;
+    if (T()?.nhl) srcSel.value = 'nhl';
+    drawSheet(); drawNums(); result();
+  }
+</script>
