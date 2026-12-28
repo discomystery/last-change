@@ -631,6 +631,150 @@ def _streak(games: list[dict], key: str) -> tuple[int, int]:
 
 
 
+# ---------------------------------------------------------------- goalies
+# Goalie intros (KJ, 2026-12-28: goalie pages had no text beside the skaters' intros). Same voice: a hook, his place
+# in the club's net, his record, what sets him apart, his track record. Figures are this season's (blends are for
+# rankings); a style line is said only when the ranking the reader sees agrees under both Seasons settings.
+G_SKILL = {  # (high, low) completions of "He ..."; None = not said at that end
+    "dsave": ("shuts the door on dangerous chances", None),
+    "rebounds": ("smothers his rebounds", None),
+    "handles": ("comes out to play the puck more than most goalies", "rarely leaves his net to play the puck"),
+    "freeze": ("freezes the puck for a whistle more than most", "keeps the puck moving rather than freezing it"),
+    "steady": ("gives his team a chance nearly every night", None),
+}
+G_ORDER = ["dsave", "handles", "rebounds", "steady", "freeze"]
+G_CUT = 85
+G_ALONE = 20  # starts this season from which his rankings stand on this season alone (site/src/lib/goalieRate.ts)
+G_MIN = 8  # starts this season before a style line is said at all
+
+
+def _g_pct(g: dict, key: str) -> int | None:
+    """His percentile on one card, only when both Seasons settings put him at the same end (None otherwise)."""
+    s, b = g.get("season") or {}, g.get("blend") or {}
+    sp, bp = (s.get("pct") or {}).get(key), (b.get("pct") or {}).get(key)
+    if s.get("starts", 0) < G_MIN or sp is None:
+        return None
+    if s["starts"] >= G_ALONE:
+        return sp
+    if bp is None:
+        return None
+    if sp >= G_CUT and bp >= G_CUT:
+        return min(sp, bp)
+    if sp <= 100 - G_CUT and bp <= 100 - G_CUT:
+        return max(sp, bp)
+    return None
+
+
+def _sv(x: float) -> str:
+    return f"{x:.3f}".lstrip("0")
+
+
+def _rec(r: dict) -> str:
+    return f"{r['w']}-{r['l']}-{r['otl']}"
+
+
+def goalie_intro(p: dict, career: dict | None, teams: dict, off: dict | None, last: dict | None, starts: list[int],
+                 league: list[dict], gamelog: list[dict], names: dict[int, str] | None = None) -> dict:
+    """`off` / `last`: his official line this season / last (stats/goalies.json); `starts`: the club's starting goalie
+    for each game this season, newest first; `league`: every goalie's this-season card (goalies.json) for ranks;
+    `gamelog`: his last games, newest first."""
+    name, key = p["last"], (p["id"], "g")
+    names = names or {}
+    team = teams.get(p["team"], {"place": p["team"], "nick": p["team"]})
+    g = p.get("goalie") or {}
+    sea = g.get("season") or {}
+    gs = sea.get("starts", 0)
+    out: list[str] = []
+
+    # 1. Hook: a win run, a place near either end of the league in saves above expected, or a new club.
+    wins = 0
+    for r in gamelog:
+        if r.get("gt") != REGULAR or r.get("yr") != CURRENT_SEASON or not r.get("dec"):
+            continue
+        if r["dec"] != "W":
+            break
+        wins += 1
+    ranked = sorted((x for x in league if x.get("starts", 0) >= G_MIN), key=lambda x: -x["gsax"])
+    rank = next((i + 1 for i, x in enumerate(ranked) if x["id"] == p["id"]), None)
+    moved = last and off and last.get("team") and last["team"] != p["team"] and last.get("gp", 0) >= 10
+    if p.get("unplayed") or not off:
+        out.append(_pick([f"{name} hasn’t played for {_for(team)} yet this season.", f"{name} has yet to play a game this season."], *key, "out"))
+    elif wins >= 5:
+        out.append(_pick([f"{name} is on a roll: he’s won {_num(wins)} straight starts.", f"{name} has won {_num(wins)} starts in a row."], *key, "run"))
+    elif rank and rank <= 3 and gs >= 10:
+        where = "more than any goalie in the NHL" if rank == 1 else f"{_nth(rank)} in the NHL"
+        out.append(f"{name} has been one of the league’s best goalies this season: he’s saved {sea['gsax']:+.1f} goals more than his chances against were worth, {where}.")
+    elif moved:
+        lt = teams.get(last["team"], {"place": last["team"], "nick": last["team"]})
+        out.append(f"{name} is new in net {_in(team)}, after last season with the {_nick(lt)}.")
+    elif rank and rank > len(ranked) - 3 and gs >= 10:
+        out.append(f"It’s been a tough season for {name}: only {_num(len(ranked) - rank)} goalie{'s have' if len(ranked) - rank != 1 else ' has'} given up more goals than their chances against were worth.")
+
+    # 2. His place in the club's net: the starter (1.6x the next goalie's starts), the bigger half of a split, the
+    # other half, or a count of his starts (with "lately" when the last ten tell a different story).
+    if off and starts:
+        n, mine = len(starts), sum(1 for x in starts if x == p["id"])
+        others = sorted(((starts.count(o), o) for o in set(starts) if o != p["id"]), reverse=True)
+        top = others[0] if others else (0, None)
+        other = names.get(top[1], "his partner")
+        ten = sum(1 for x in starts[:10] if x == p["id"])
+        lead = f"{name} " if not out else "He "
+        if mine and mine >= 1.6 * top[0]:
+            s = f"{lead}is {_poss(team)} starter, with {mine} of their {n} starts"
+            out.append(s + (f", though he’s had only {_num(ten)} of the last ten." if n > 12 and ten <= 5 else "."))
+        elif mine and mine >= top[0]:
+            out.append(f"{lead}has the bigger share of {_poss(team)} net: {mine} of their {n} starts, to {other}’s {top[0]}.")
+        elif mine >= 0.3 * n:
+            out.append(f"{lead}shares {_poss(team)} net with {other}: {mine} starts to {other}’s {top[0]}.")
+        elif mine:
+            s = f"{lead}has started {_num(mine) if mine <= 12 else mine} of {_poss(team)} {n} games"
+            out.append(s + (f", but {_num(ten)} of the last ten, so the net has been his lately." if n > 12 and ten >= 7 else "."))
+    elif not out:
+        out.append(f"{name} is a goalie for {_for(team)}.")
+
+    # 3. His record this season.
+    if off and off.get("gp", 0) >= 3:
+        so = off.get("so", 0)
+        tail = f" and {_num(so)} shutout{'s' if so != 1 else ''}" if so else ""
+        out.append(f"He’s {_rec(off)} with a {_sv(off['svpct'])} save percentage{tail}.")
+
+    # 4. What sets him apart (and the shots he sees, which are his team's doing, not his).
+    found = []
+    for k in G_ORDER:
+        pc = _g_pct(g, k)
+        if pc is None:
+            continue
+        hi, lo = G_SKILL[k]
+        if pc >= G_CUT and hi:
+            found.append(hi)
+        elif pc <= 100 - G_CUT and lo:
+            found.append(lo)
+    if found:
+        out.append(_pick(["What sets him apart: he {s}.", "His calling card? He {s}.", "Where he shines: he {s}."], *key, "sk").format(s=_and(found[:2])))
+    busy = _g_pct(g, "busy")
+    if busy is not None and busy <= 10:
+        out.append(f"{_the(team)[0].upper() + _the(team)[1:]} keep shots away from him: few goalies face fewer.")
+    elif busy is not None and busy >= 90:
+        out.append("He’s kept busy, too: few goalies face more shots.")
+
+    # 5. Track record.
+    if last and last.get("gp", 0) >= 20:
+        out.append(f"Last season he went {_rec(last)} with a {_sv(last['svpct'])} save percentage.")
+    land = (career or {}).get("landing") or {}
+    vez = sorted({y // 10000 + 1 for a in land.get("awards") or [] if "Vezina" in (a.get("trophy") or "") for y in a.get("seasons", [])})
+    if vez:
+        if len(vez) == 1:
+            out.append(f"He won the Vezina as the league’s best goalie in {vez[0]}.")
+        else:
+            times = {2: "twice", 3: "three times"}.get(len(vez), f"{len(vez)} times")
+            out.append(f"He’s won the Vezina as the league’s best goalie {times}, in {_and([str(y) for y in vez])}.")
+    cs = conn_smythe(career)
+    if cs:
+        out.append(cs)
+    text = [x.replace("He is ", "He\u2019s ").replace("he is ", "he\u2019s ") for x in out if x]
+    return {"id": p["id"], "text": text, "next": []}
+
+
 # ---------------------------------------------------------------- export
 
 def _careers() -> dict[int, dict]:
@@ -671,8 +815,27 @@ def run(today: str | None = None) -> dict:
         if pid in stints:
             by_team.setdefault(p["team"], []).append({"name": p["name"], "stints": stints[pid]})
     player_out = {}
+    gstats = json.loads((SITE_DATA / "stats" / "goalies.json").read_text()) if (SITE_DATA / "stats" / "goalies.json").exists() else {"cols": [], "seasons": {}}
+    grow = lambda season: {r[gstats["cols"].index("id")]: dict(zip(gstats["cols"], r)) for r in gstats["seasons"].get(str(season), [])}
+    g_now, g_last = grow(CURRENT_SEASON), grow(CURRENT_SEASON - 1)
+    gl_teams = json.loads((SITE_DATA / "gamelog" / "teams.json").read_text()) if (SITE_DATA / "gamelog" / "teams.json").exists() else {}
+    league = [{"id": x["id"], **(x.get("season") or {})} for t in json.loads((SITE_DATA / "goalies.json").read_text())["teams"].values()
+              for x in t] if (SITE_DATA / "goalies.json").exists() else []
+    league = list({x["id"]: x for x in league if x.get("starts")}.values())
+    g_names = {pid: pg["last"] for pid, pg in pages.items() if pg.get("pos") == "G"}
     for pid, p in pages.items():
-        if p.get("pos") == "G" or "traits" not in p:
+        if p.get("pos") == "G":
+            if not p.get("goalie"):
+                continue
+            starts = [r[7] for r in gl_teams.get(p["team"], [])]
+            glf = SITE_DATA / "gamelog" / f"{pid}.json"
+            gl = []
+            if glf.exists():
+                d = json.loads(glf.read_text())
+                gl = [dict(zip(d["cols"], r)) for r in d["rows"]]
+            player_out[pid] = goalie_intro(p, careers.get(pid), teams, g_now.get(pid), g_last.get(pid), starts, league, gl, g_names)
+            continue
+        if "traits" not in p:
             continue
         n = nxt.get(p["team"])
         player_out[pid] = player_intro(p, careers.get(pid), teams, n, today, by_team.get(n["opp"], []) if n else [])
