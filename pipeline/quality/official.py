@@ -16,7 +16,7 @@ import json
 
 import polars as pl
 
-from pipeline.config import FINAL_STATES, NHL_STATS, OFFLINE, RAW, REGULAR, TABLES, season_id
+from pipeline.config import CURRENT_SEASON, FINAL_STATES, NHL_WEB, OFFLINE, RAW, REGULAR, TABLES, season_id
 
 MAX_LISTED = 25
 MAX_LOOKUPS = 15  # skaters whose games are looked up per run (one request each)
@@ -25,9 +25,9 @@ MAX_LOOKUPS = 15  # skaters whose games are looked up per run (one request each)
 def changed_games(season: int, pid: int, ours: dict[int, tuple[int, int]]) -> list[int]:
     """Games where the NHL's game-by-game goals and assists for `pid` differ from ours ({game: (g, a)})."""
     from pipeline.ingest.client import get
-    url = (f"{NHL_STATS}/skater/summary?isAggregate=false&isGame=true"
-           f"&cayenneExp=playerId={pid} and seasonId={season_id(season)} and gameTypeId={REGULAR}")
-    theirs = {r["gameId"]: (r["goals"], r["assists"]) for r in get(url).json().get("data") or []}
+    # the stats API stopped answering one player's games in December 2026, so this reads his NHL.com game log
+    url = f"{NHL_WEB}/v1/player/{pid}/game-log/{season_id(season)}/{REGULAR}"
+    theirs = {r["gameId"]: (r["goals"], r["assists"]) for r in get(url).json().get("gameLog") or []}
     return sorted(g for g in set(theirs) | set(ours) if theirs.get(g, (0, 0)) != ours.get(g, (0, 0)))
 
 
@@ -56,6 +56,30 @@ def team_lines(season: int) -> dict:
     return out
 
 
+STALE_GAMES = 2  # a report this many games behind our own games table, for most clubs, has stopped updating
+
+
+def stale_feeds(season: int, report: dict, abbr: dict, ours: dict) -> list[dict]:
+    """Saved feeds that stopped updating. A report a game behind is a night in progress; most clubs two or more games
+    behind means the NHL turned our request down for days (December 2026: the stats API refused it from Dec 17 and
+    Leaders sat still while the comparison above quietly skipped every club whose games played no longer agreed).
+    Also the records site's franchise map, which goes without this season when a list comes back cut short."""
+    out = []
+    behind = [ours[abbr[tid]]["gp"] - r["gamesPlayed"] for tid, r in report.items() if abbr.get(tid) in ours]
+    late = [b for b in behind if b >= STALE_GAMES]
+    if behind and len(late) * 2 > len(behind):
+        out.append({"what": f"the NHL's official season reports have stopped updating: {len(late)} of {len(behind)} clubs "
+                            f"are {min(late)}-{max(late)} games behind our games (Leaders, stat tables, per 60, WAR)",
+                    "detail": {"behind": sorted(late)}})
+    fr = RAW / "records" / "franchises.json"
+    if fr.exists() and season == CURRENT_SEASON:
+        seasons = json.loads(fr.read_text()).get("seasons", {})
+        if str(season * 10001 + 1) not in seasons:
+            out.append({"what": f"the records site's franchise map stops at {max(seasons, default='nothing')}, so club "
+                                f"all-time lists are off (Club history items, record books)", "detail": {}})
+    return out
+
+
 def run(season: int) -> dict:
     teams_rep, skaters_rep = _report(season, "team_summary"), _report(season, "skater_summary")
     if not teams_rep or not (TABLES / str(season) / "games.parquet").exists():
@@ -75,6 +99,7 @@ def run(season: int) -> dict:
         if diff:
             problems.append({"what": f"{abbr[tid]}: our totals differ from the NHL's report",
                              "detail": {k: {"ours": a, "nhl": b} for k, (a, b) in diff.items()}})
+    problems += stale_feeds(season, names, abbr, ours)
     pg = TABLES / str(season) / "player_game.parquet"
     if skaters_rep and pg.exists():
         games = pl.read_parquet(pg).filter((pl.col("game_id") // 10000 % 100) == REGULAR)

@@ -35,11 +35,29 @@ def get(url: str, *, tries: int = 5) -> httpx.Response:
 STATS_PAGE = 100  # the NHL stats API (api.nhle.com/stats) returns at most 100 rows a request, whatever `limit` says
 
 
+def season_exp(game_type: int, last: int, first: int | None = None, franchise: int | None = None) -> str:
+    """A stats API filter in the only form the API accepts since December 2026 (it answers "Unsupported request" to
+    anything else, e.g. "seasonId=20262027" or terms in another order): franchise first, then game type, then the
+    season range as `seasonId<=last and seasonId>=first`, seasons written 20262027. One season: leave `first` out."""
+    terms = [f"franchiseId={franchise}"] if franchise is not None else []
+    return " and ".join(terms + [f"gameTypeId={game_type}", f"seasonId<={last}", f"seasonId>={first or last}"])
+
+
+def stats_query(params: dict, sort: list[dict], start: int = 0, limit: int = STATS_PAGE) -> str:
+    """The query string the API accepts: isAggregate and isGame always given, then start, limit, the sort as compact
+    JSON (spaces are refused) and the filter, all %20-encoded."""
+    import json
+    from urllib.parse import quote, urlencode
+
+    q = {"isAggregate": params.get("isAggregate", "false"), "isGame": params.get("isGame", "false"), "start": start,
+         "limit": limit, "sort": json.dumps(sort, separators=(",", ":")), "cayenneExp": params["cayenneExp"]}
+    return urlencode(q, quote_via=quote)
+
+
 def stats_rows(url: str, params: dict, key: str) -> list[dict]:
     """Every row of an NHL stats API report, a page of 100 at a time. Since November 2026 the API ignores `limit=-1`
     and stops at 100 rows (this season's skater report had 784), so pages are walked with `start`, sorted on the
     report's own sort with `key` (playerId, teamId...) added last so the pages never overlap."""
-    from urllib.parse import urlencode
     import json
 
     sort = json.loads(params["sort"]) if "sort" in params else []
@@ -47,11 +65,10 @@ def stats_rows(url: str, params: dict, key: str) -> list[dict]:
         sort.append({"property": key, "direction": "ASC"})
     rows: list[dict] = []
     while True:
-        q = {**params, "sort": json.dumps(sort), "start": len(rows), "limit": STATS_PAGE}
-        body = get(f"{url}?{urlencode(q)}").json()
+        body = get(f"{url}?{stats_query(params, sort, len(rows))}").json()
         page = body.get("data")
         if page is None:
-            raise ValueError(f"no data in {url}")
+            raise ValueError(f"no data in {url}: {body.get('message')}")
         rows += page
         total = body.get("total")
         if not page or len(page) < STATS_PAGE or (total is not None and len(rows) >= total):
