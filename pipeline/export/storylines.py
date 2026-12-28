@@ -255,6 +255,26 @@ def miles(a: str, b: str) -> float | None:
     return 3958.8 * math.acos(max(-1.0, min(1.0, c)))
 
 
+@lru_cache(maxsize=None)
+def neutral_city(gid: int, season: int, home: str) -> str | None:
+    """The city of a game played away from the home club's arena, 75+ miles from it (the Global Series in Düsseldorf
+    or Helsinki), from the venue the saved play-by-play names and arenas.json `elsewhere`; None for a home game.
+    Meeting lines used to put it in the home club's city ("5-1 in Ottawa", OTT at CHI, outside notes Dec 20)."""
+    import gzip
+    f = RAW / str(season) / "pbp" / f"{gid}.json.gz"
+    if not f.exists() or not ARENAS.exists():
+        return None
+    venue = (json.loads(gzip.open(f).read()).get("venue") or {}).get("default")
+    spot = (json.loads(ARENAS.read_text()).get("elsewhere") or {}).get(venue)
+    at = _arenas().get(home)
+    if not spot or not at:
+        return None
+    (la1, lo1), (la2, lo2) = at[:2], spot["ll"][:2]
+    p1, p2, dl = math.radians(la1), math.radians(la2), math.radians(lo2 - lo1)
+    c = math.sin(p1) * math.sin(p2) + math.cos(p1) * math.cos(p2) * math.cos(dl)
+    return spot["city"] if 3958.8 * math.acos(max(-1.0, min(1.0, c))) >= 75 else None
+
+
 def neighbors(a: str, b: str) -> bool:
     m = miles(a, b)
     return m is not None and m <= NEIGHBOR_MILES

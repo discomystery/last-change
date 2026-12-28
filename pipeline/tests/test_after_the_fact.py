@@ -28,7 +28,8 @@ def test_carolina_takes_first_in_both_and_boston_gives_up_the_best_points_percen
                                 _row("PHI", "Metropolitan", 2, 13, 10), _row("NJD", "Metropolitan", 3, 12, 9)))
     now = stories._table_marks((_row("CAR", "Metropolitan", 1, 14, 22), _row("BOS", "Atlantic", 1, 13, 19),
                                 _row("PHI", "Metropolitan", 3, 13, 10), _row("NJD", "Metropolitan", 2, 13, 11)))
-    assert stories._standing("CAR", "BOS", now, was, W)[0] == "taking sole possession of first in the NHL in both points and points percentage"
+    # Carolina already had the most points: only the points percentage is new (outside notes Dec 26)
+    assert stories._standing("CAR", "BOS", now, was, W)[0] == "taking over the best points percentage in the NHL, to go with the most points"
     assert stories._standing("BOS", "CAR", now, was, W)[0] == "giving up the best points percentage in the NHL to the Hurricanes"
     assert stories._standing("NJD", "PHI", now, was, W)[0] == "climbing out of last place in the NHL"
     assert stories._standing("PHI", "NJD", now, was, W)[0] == "sinking to last in the NHL"

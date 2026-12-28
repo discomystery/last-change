@@ -746,7 +746,8 @@ def scorers(t: str, opp: str, season: int, day: str, W, N: dict, gone: set, seco
     elif tied:
         what = "shares it"
     else:
-        what = _pick(["isn’t far behind", "is next in line"], *key, t, "next")
+        # ten points back is not "isn't far behind" (Nylander, WSH at TOR, outside notes Dec 21)
+        what = _pick(["isn’t far behind", "is next in line"] if lead["pts"] - other["pts"] <= 3 else ["is next in line"], *key, t, "next")
     if o_ride:  # "Brady Tkachuk (...) has a team-high eight goals, with seven points in his last five games"
         return f"{first}. {owho} {what}, with {and_list(o_ride)}.", used, told_tags
     if ride:
@@ -795,7 +796,12 @@ def in_net(away: str, home: str, projected: dict, season: int, day: str, W, N: d
         starts = int(mine["started"].sum()) if mine.height else 0
         verb = "is expected to start" if x.get("from") == "nhl" else "will likely start"
         if not starts:
-            parts.append(f"{N[pid]} {verb} for {W.place(t)}, his first start of the season")
+            # an NHL debut is not "his first start of the season" (Carter George, LAK at BUF, outside notes Dec 20)
+            from pipeline.export import firsts
+            prior = firsts.prior_totals(season).get(pid)
+            seen = any(d < day for d in firsts._goalie_games().get(pid, []))
+            debut = prior is not None and not prior["gp"] and not seen
+            parts.append(f"{N[pid]} {verb} for {W.place(t)}, {'in his NHL debut' if debut else 'his first start of the season'}")
             continue
         ds = [d.get(pid) for gid, d in dec.items() if pid in d and gid in set(mine["game_id"].to_list())]
         rec = f"{ds.count('W')}-{ds.count('L')}-{ds.count('O')}"

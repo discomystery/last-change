@@ -770,7 +770,7 @@ def _one(gm: Game, i: int, prev: dict | None, prev_team: str | None, scored_befo
         # "the eventual winner" hung off the verb (Sora: it should modify a goal), so the goal is named; after an earlier
         # goal put them ahead for good it is the insurance that turned out to be the winner (two "winners" read as a
         # contradiction, DET at STL, outside notes Nov 10), and never "stood up" beside "the goal stood" (NYR at EDM, Nov 9)
-        pool = ["and that one stood up as the winner", "and that goal turned out to be the winner"]
+        pool = ["and that one stood up as the winner", "and that turned out to be the winner"]
         if ahead_i is not None and 0 < ahead_i < i:
             # "insurance" and "winner" for one goal read as a contradiction too (Roy, NYI at COL, outside notes Dec 16)
             pool = ["and that goal went down as the official game-winner"]
@@ -1001,7 +1001,17 @@ def _change(gm: Game, c: tuple) -> str:
         per = " in " + ({1: "the first", 2: "the second", 3: "the third"}.get(p, "overtime")) if sec % 1200 else \
             {1200: " to start the second", 2400: " to start the third"}.get(sec, " for overtime")
     if came.get("back"):
-        return f"{who(rl)} filled in for {who(f)} for {rl['toi']}{per} before {W.place(t)} went back to {who(f)}."
+        # "filled in for 27:00 in the first" joined his whole night to the period he came in (Gustavsson, LAK at MIN,
+        # outside notes Dec 22): say when the starter came back, and that he was pulled when he was
+        back = ""
+        try:
+            m_, s_ = (int(x) for x in str(rl["toi"]).split(":"))
+            end = sec + m_ * 60 + s_ if sec is not None else None
+        except (ValueError, KeyError):
+            end = None
+        if end is not None and end % 1200 == 0 and end in (1200, 2400, 3600):
+            back = {1200: " for the second", 2400: " for the third", 3600: " for overtime"}[end]
+        return f"{who(rl)} came in for {who(f)}{per} and played {rl['toi']} before {W.place(t)} went back to {who(f)}{back}."
     # never "for the rest of the second": Lyon came in during the second and played into the third (PIT at BUF,
     # outside notes Nov 27)
     rest = per
@@ -1009,18 +1019,20 @@ def _change(gm: Game, c: tuple) -> str:
     # (Lyon 17 of 18, Daccord 9 of 9; outside notes Nov 27)
     shots, saves = rl.get("shots") or 0, rl.get("saves") or 0
 
+    won = " and got the win" if rl.get("won") else ""
+
     def done(head: str) -> str:  # his name a second time is his surname (gm.name gives the full name once)
         if not shots:
-            return head
+            return head[:-1] + won + "." if won else head
         if saves == shots:
             what = {1: "the only shot", 2: "both shots"}.get(shots, f"all {num(saves) if saves < 10 else saves} shots")
         elif not saves:
             # "stopped none of the one shots he faced" (Binnington, STL at DAL, outside notes Dec 12)
-            return head + (f" {who(rl)} gave up a goal on the only shot he faced." if shots == 1 else
-                           f" {who(rl)} gave up goals on all {num(shots)} shots he faced.")
+            return head + (f" {who(rl)} gave up a goal on the only shot he faced{won}." if shots == 1 else
+                           f" {who(rl)} gave up goals on all {num(shots)} shots he faced{won}.")
         else:
             what = f"{num(saves)} of the {num(shots)} shots" if shots < 10 else f"{saves} of the {shots} shots"
-        return head + f" {who(rl)} stopped {what} he faced."
+        return head + f" {who(rl)} stopped {what} he faced{won}."
     if pulled == "break" and (f.get("ga") or 0) <= 2:
         # an intermission swap after two goals or fewer is not told as a hook: we can't tell an injury or a rest from
         # a benching (Grubauer left SEA at EDM hurt after two, Nov 27), so no reason either way

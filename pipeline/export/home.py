@@ -141,7 +141,8 @@ def result_interest(r: dict, nm: Namer, div: dict[str, str], season: int) -> dic
     parts: list[tuple[float, str | None, str | None]] = []
     end = r.get("end", "REG")
     if margin <= 1:
-        parts.append((12, "One-goal game", None))
+        # beside a 6-4 final "One-goal game" read as a mistake (outside notes Dec 26): say it was one goal until the empty net
+        parts.append((12, "One-goal game" if diff <= 1 else "One goal until the empty net", None))
     elif margin == 2:
         parts.append((5, None, None))
     if end == "OT":
