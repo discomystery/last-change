@@ -69,7 +69,64 @@ def now_sec(pbp: dict) -> int:
     return game_seconds(period, "00:00") + max(0, length - 60 * m - s)
 
 
-def game(pbp: dict, model: dict) -> dict:
+def _shift_part(pbp: dict, rows: list[dict], thru: int, xg: dict, live_events: list[dict]) -> dict | None:
+    """Shifts through the last finished period (live/shifts.py): ice times, tonight's 5-on-5 groups and the shift
+    chart's rows, in the post-game flow file's shape."""
+    from pipeline.live import shifts as S
+    sh = S.shifts_thru(rows, pbp, thru)
+    if not sh:
+        return None
+    thru_sec = S.period_end(pbp, thru, live_events)
+    ev, _ = games.pbp_events(pbp, sh)
+    ev = [e for e in ev if e["period"] <= thru]
+    for e in ev:
+        e["xg"] = xg.get(e["event_id"])
+    pos = S.positions(pbp)
+    stints = S.stints_of(sh)
+    dressed: dict[int, set[int]] = {0: set(), 1: set()}
+    spans: dict[int, list] = {}
+    side: dict[int, int] = {}
+    goalie = {}
+    for x in sh:
+        h = int(x.home)
+        side[x.player_id] = h
+        period = min(4, x.start // 1200 + 1) if x.start < 3600 else 4 + (x.start - 3600) // 1200
+        spans.setdefault(x.player_id, []).append((period, x.start, x.end))
+        if x.goalie:
+            goalie[x.player_id] = True
+        else:
+            dressed[h].add(x.player_id)
+    return {"toi": S.ice_time([x for x in sh if not x.goalie]), "thru_sec": thru_sec, "thru": thru, "units": S.units(stints, ev, pos),
+            "dressed": dressed, "spans": spans, "side": side, "goalie": goalie, "pos": pos}
+
+
+def _rows(part: dict, groups: list[dict], short: dict) -> tuple[list[dict], list[dict]]:
+    """The flow file's `players` and `goalies` from tonight's shifts, grouped by tonight's labelled lines and pairs."""
+    group, slot = {}, {}
+    order = {"L": 0, "C": 1, "R": 2}
+    for t in groups:
+        h = t["h"]
+        for g in t["groups"]:
+            if "label" not in g:
+                continue
+            ids = sorted(g["ids"], key=lambda p: order.get(part["pos"].get(p), 1)) if g["kind"] == "F" else g["ids"]
+            for i, p in enumerate(ids):
+                if p not in group:
+                    group[p] = g["label"]
+                    if g["kind"] == "F":
+                        slot[p] = i
+    players, gks = [], []
+    for pid, sp in part["spans"].items():
+        row = {"id": pid, "n": short.get(pid, str(pid)), "h": part["side"][pid], "s": flow.merge(sp)}
+        if part["goalie"].get(pid):
+            gks.append(row)
+        else:
+            grp = group.get(pid) or ("XD" if part["pos"].get(pid) == "D" else "XF")
+            players.append({**row, "grp": grp, **({"o": slot[pid]} if pid in slot else {})})
+    return players, gks
+
+
+def game(pbp: dict, model: dict, ref: dict | None = None, shift_rows: list[dict] | None = None, thru: int = 0) -> dict:
     gid = pbp["id"]
     events, _ = games.pbp_events(pbp, [], live=True)
     xg = {}
@@ -111,10 +168,30 @@ def game(pbp: dict, model: dict) -> dict:
     away, home = pbp["awayTeam"], pbp["homeTeam"]
     clock = pbp.get("clock") or {}
     pd = pbp.get("periodDescriptor") or {}
+    players, gks, notes = [], [], {}
+    full = {r["player_id"]: f"{r['first']} {r['last']}" for r in roster}
+    if ref:
+        from pipeline.live import flags
+        part = _shift_part(pbp, shift_rows, thru, xg, events) if shift_rows and thru else None
+        if part:
+            part["final"] = final and thru >= ((pbp.get("periodDescriptor") or {}).get("number") or 0)
+        skaters = {r["playerId"]: int(r["teamId"] == home["id"]) for r in pbp.get("rosterSpots", []) if r.get("positionCode") != "G"}
+        notes = flags.notes(events, xg, reached, ref, (away.get("abbrev"), home.get("abbrev")), skaters, part)
+        if part:
+            short_all = wording.short_names(roster, key=None)
+            players, gks = _rows(part, (notes.get("lines") or {}).get("teams") or [], short_all)
+            notes["toi"] = {str(k): v for k, v in part["toi"].items()}
+            notes["thru"] = part["thru"]
+        teamw = tuple({"abbr": t.get("abbrev"), **{k: (ref.get("teams", {}).get(t.get("abbrev")) or {}).get(k) for k in ("nick", "place")}} for t in (away, home))
+        notes["items"] = flags.items(notes, reached, full, short, teamw)
+        ids |= {r["id"] for r in notes.get("faceoffs", [])} | {r["id"] for r in notes.get("goalies", [])} | {r["id"] for r in notes.get("shooters", [])}
+        ids |= {p for t in (notes.get("lines") or {}).get("teams", []) for g in t["groups"] + t["apart"] for p in g["ids"]}
     return {
-        "game_id": gid, "len": length, "shots": shots, "pp": pp, "players": [], "goalies": [], "blocks": blocks, "pens": pens,
+        "game_id": gid, "len": length, "shots": shots, "pp": pp, "players": players, "goalies": gks, "blocks": blocks, "pens": pens,
+        **({"notes": notes} if notes else {}),
         "str": skaters_on(events), "pulled": pulled(events, length), **({"so": so} if so else {}),
         "names": {str(pid): short[pid] for pid in ids if pid in short},
+        **({"full": {str(pid): full[pid] for pid in ids if pid in full}} if notes else {}),
         "live": {"state": state, "period": pd.get("number"), "ptype": pd.get("periodType"), "left": clock.get("timeRemaining"),
                  "break": bool(clock.get("inIntermission")), "running": bool(clock.get("running")), "sec": reached,
                  "score": [away.get("score", 0), home.get("score", 0)], "sog": [away.get("sog", 0), home.get("sog", 0)],

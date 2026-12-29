@@ -21,7 +21,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from pipeline import watch_games as W
-from pipeline.live import build
+from pipeline.live import build, reference
+from pipeline.live import shifts as S
 from pipeline.metrics import xg_model
 
 PBP = "https://api-web.nhle.com/v1/gamecenter/{gid}/play-by-play"
@@ -49,6 +50,31 @@ def write(path: Path, data: dict) -> bool:
     return True
 
 
+REF: dict = {}  # live_ref.json, read once a shift
+SHIFTS: dict[int, dict] = {}  # per game: the report rows, the last period they cover, when they were last asked for
+SHIFT_RETRY = 100  # seconds between asks for a finished period's shift reports
+FINAL_PASSES = 20  # passes a final game waits for its last period's shifts before its file is left as it is
+
+
+def shift_rows(pbp: dict) -> tuple[list[dict] | None, int]:
+    """The game's shift-report rows and the last period they fully cover, asked for again once another period is over."""
+    gid = pbp["id"]
+    c = SHIFTS.setdefault(gid, {"rows": None, "thru": 0, "asked": 0.0, "final": 0})
+    want = S.finished_period(pbp)
+    if want > c["thru"] and time.time() - c["asked"] >= SHIFT_RETRY:
+        c["asked"] = time.time()
+        try:
+            rows = S.fetch_reports(pbp)
+            events, _ = build.games.pbp_events(pbp, [], live=True)
+            thru = S.covered(rows, pbp, events, want)
+            if thru >= c["thru"]:
+                c["rows"], c["thru"] = rows, thru
+            print(f"{W.now():%H:%M:%S} game {gid}: shifts through period {thru} of {want} finished", flush=True)
+        except Exception as e:
+            print(f"{W.now():%H:%M:%S} game {gid}: shift reports unavailable: {e!r}", flush=True)
+    return c["rows"], c["thru"]
+
+
 def one_pass(day: str, out: Path, model: dict, done: set[int]) -> tuple[bool, list[dict]]:
     """Rebuild every live game's file (and once more each newly final game the feed had followed). Returns whether any
     file changed and the day's games."""
@@ -59,14 +85,21 @@ def one_pass(day: str, out: Path, model: dict, done: set[int]) -> tuple[bool, li
         if g["id"] in done or not (g["state"] in LIVE or (g["state"] in W.FINAL and path.exists())):
             continue
         try:
-            data = build.game(fetch(g["id"]), model)
+            pbp = fetch(g["id"])
+            if "ref" not in REF:
+                REF["ref"] = reference.load()
+            rows, thru = shift_rows(pbp)
+            data = build.game(pbp, model, REF["ref"], rows, thru)
         except Exception as e:  # one game's hiccup must not stop the others
             print(f"{W.now():%H:%M:%S} game {g['id']} skipped: {e!r}", flush=True)
             continue
         data["live"]["made"] = W.now().strftime("%Y-%m-%dT%H:%M:%SZ")
         changed |= write(path, data)
         if g["state"] in W.FINAL:
-            done.add(g["id"])
+            c = SHIFTS.get(g["id"], {})
+            c["final"] = c.get("final", 0) + 1
+            if c.get("thru", 0) >= S.finished_period(pbp) or c["final"] >= FINAL_PASSES:
+                done.add(g["id"])
     index = {"day": day, "games": [{"id": g["id"], "state": g["state"], "start": g["start"].strftime("%Y-%m-%dT%H:%M:%SZ"),
                                     "file": (out / f"{g['id']}.json").exists()} for g in games]}
     changed |= write(out / "index.json", index | {"made": W.now().strftime("%Y-%m-%dT%H:%M:%SZ")})

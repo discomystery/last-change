@@ -1,0 +1,175 @@
+---
+// Live page "Faceoffs" (KJ, 2026-12-28, thread "Build richer live game pages"): tonight's draws so far, each taker's wins
+// against what the faceoff model expected in his draws (his rating and his opponent's, the dot, manpower, which side of
+// the dot each was on; live feed `notes.faceoffs`), and a faceoff calculator: pick a dot and a player on each side for
+// the model's win chance. Every skater can be picked, centers first (KJ: wingers take draws when a center is waved out);
+// a player with few draws has little record, so the model keeps him near an average faceoff man. Ratings, stick hands
+// and the model's weights come from lineups/{club}.json (pipeline/live/reference.py, the same fit as metrics/faceoffs.py).
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+
+interface Props { away: string; home: string; nick: Record<string, string> }
+const { away, home, nick } = Astro.props;
+const read = (p: string) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null);
+const data = resolve(process.cwd(), 'public/data/lineups');
+const lu: Record<string, any> = { [away]: read(resolve(data, `${away}.json`)), [home]: read(resolve(data, `${home}.json`)) };
+const ok = lu[away] && lu[home];
+const FEW = 100; // draws over this season and last before a player's own record counts for much
+const pick = (a: string) => {
+  const r = lu[a].roster as Record<string, any[]>;
+  const fo = lu[a].fo.players as Record<string, any[]>;
+  return Object.keys(r).filter((p) => r[p][3] !== 'G').map((p) => ({ id: Number(p), n: r[p][0], name: `${r[p][1]} ${r[p][2]}`, last: r[p][2], c: r[p][3] === 'C', s: fo[p]?.[0] ?? null, h: fo[p]?.[1] ?? null, d: fo[p]?.[2] ?? 0 }))
+    .sort((x, y) => Number(y.c) - Number(x.c) || y.d - x.d);
+};
+const players = ok ? { [away]: pick(away), [home]: pick(home) } : {};
+const model = ok ? { ctx: lu[home].fo.ctx, b: lu[home].fo.b, mu: lu[home].fo.mu } : null;
+// the rink from the home team's bench: home defends the left end, so the top dots are on a home player's left
+const DOTS = [
+  { k: 'DL', x: -69, y: 22 }, { k: 'DR', x: -69, y: -22 }, { k: 'NDL', x: -20, y: 22 }, { k: 'NDR', x: -20, y: -22 }, { k: 'C', x: 0, y: 0 },
+  { k: 'NOL', x: 20, y: 22 }, { k: 'NOR', x: 20, y: -22 }, { k: 'OL', x: 69, y: 22 }, { k: 'OR', x: 69, y: -22 },
+];
+const sx = (x: number) => 100 + x, sy = (y: number) => 42.5 - y;
+---
+<div class="lfo" id="lfo" data-away={away} data-home={home}>
+  <div class="card lfo-now" id="lfo-now" hidden>
+    <h3 class="h">Tonight so far</h3>
+    <div class="lfo-grid" id="lfo-tables"></div>
+    <p class="lfo-note">Expected is what each player would usually win in tonight’s draws: his faceoff record and his opponent’s, where each draw was, the manpower, and which side of the dot each man was on.</p>
+  </div>
+  {ok && (
+    <div class="card lfo-calc">
+      <script type="application/json" id="lfo-data" set:html={JSON.stringify({ players, model, nick, few: FEW })}></script>
+      <h3 class="h">Faceoff calculator</h3>
+      <p class="lfo-hint">Tap a dot, then pick who’s taking the draw for each side.</p>
+      <svg class="lfo-rink" viewBox="0 0 200 85" role="group" aria-label="Faceoff dots">
+        <rect x="1" y="1" width="198" height="83" rx="27" class="rk" />
+        <line x1="100" y1="1" x2="100" y2="84" class="rl red" />
+        <line x1="75" y1="1" x2="75" y2="84" class="rl blue" /><line x1="125" y1="1" x2="125" y2="84" class="rl blue" />
+        <line x1="11" y1="4" x2="11" y2="81" class="rl red thin" /><line x1="189" y1="4" x2="189" y2="81" class="rl red thin" />
+        <text x="38" y="80" class="rt t-home">{home} end</text><text x="162" y="80" class="rt t-away">{away} end</text>
+        {DOTS.map((d) => (
+          <g class="dot" data-k={d.k} data-x={d.x} data-y={d.y} tabindex="0" role="button" aria-label={`Dot ${d.k}`}>
+            {d.k !== 'C' && Math.abs(d.x) > 50 && <circle cx={sx(d.x)} cy={sy(d.y)} r="15" class="ring" />}
+            <circle cx={sx(d.x)} cy={sy(d.y)} r="9" class="hit" />
+            <circle cx={sx(d.x)} cy={sy(d.y)} r="3.2" class="pt" />
+          </g>
+        ))}
+      </svg>
+      <div class="pick lfo-pick">
+        <select id="lfo-a" class="t-away" aria-label={`${nick[away] ?? away} player`}>
+          <optgroup label="Centers">{players[away].filter((p) => p.c).map((p) => <option value={p.id}>{p.n} {p.name}</option>)}</optgroup>
+          <optgroup label="Everyone else">{players[away].filter((p) => !p.c).map((p) => <option value={p.id}>{p.n} {p.name}</option>)}</optgroup>
+        </select>
+        <span>against</span>
+        <select id="lfo-h" class="t-home" aria-label={`${nick[home] ?? home} player`}>
+          <optgroup label="Centers">{players[home].filter((p) => p.c).map((p) => <option value={p.id}>{p.n} {p.name}</option>)}</optgroup>
+          <optgroup label="Everyone else">{players[home].filter((p) => !p.c).map((p) => <option value={p.id}>{p.n} {p.name}</option>)}</optgroup>
+        </select>
+        <select id="lfo-m" aria-label="Manpower"><option value="ev">at even strength</option><option value="hpp">{`on a ${home} power play`}</option><option value="app">{`on a ${away} power play`}</option></select>
+      </div>
+      <div class="lfo-out" id="lfo-out" aria-live="polite"></div>
+      <Gloss label="How the calculator works">
+        <p class="note">It uses the same model as the post-game faceoff card, fitted on every faceoff of this season and last: each player’s record against the players he faced, home ice, the zone, the manpower, and whether each man is on his strong side (the dot on his stick side, looking up the ice). A player with few draws has little record, so the model keeps him close to an average faceoff man. The rink is drawn with the {nick[home] ?? home} defending the left end.</p>
+      </Gloss>
+    </div>
+  )}
+</div>
+
+<style is:global>
+  .lfo-now, .lfo-calc { margin-top: 18px; }
+  .lfo-now:first-child { margin-top: 0; }
+  .lfo .h { font: 600 20px/1.15 var(--display); margin: 0 0 8px; }
+  .lfo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: start; }
+  .lfo-cap { caption-side: top; text-align: left; font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); padding: 8px 0 6px; }
+  .lfo-dotk { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--team); margin-right: 6px; vertical-align: 1px; }
+  .lfo table { width: 100%; }
+  .lfo tbody th { font: 500 14px var(--ui); text-align: left; }
+  .lfo .up { font-weight: 700; color: var(--ink); }
+  .lfo .down { color: var(--ink-3); }
+  .lfo-note, .lfo-hint { font: 400 14px/1.5 var(--body); color: var(--ink-2); margin: 8px 0 0; }
+  .lfo-hint { margin: 0 0 8px; font-size: 15px; }
+  .lfo-rink { width: 100%; max-width: 560px; display: block; margin: 4px auto 0; touch-action: manipulation; }
+  .lfo-rink .rk { fill: var(--sheet); stroke: var(--ink-3); stroke-width: 0.8; }
+  .lfo-rink .rl { stroke-width: 1.2; opacity: 0.45; }
+  .lfo-rink .rl.thin { stroke-width: 0.6; }
+  .lfo-rink .red { stroke: #c8102e; } .lfo-rink .blue { stroke: #2b59c3; }
+  .lfo-rink .rt { font: 600 5px var(--ui); fill: var(--team); text-anchor: middle; text-transform: uppercase; letter-spacing: 0.05em; }
+  .lfo-rink .ring { fill: none; stroke: #c8102e; stroke-width: 0.6; opacity: 0.5; }
+  .lfo-rink .hit { fill: transparent; }
+  .lfo-rink .pt { fill: #c8102e; opacity: 0.8; }
+  .lfo-rink .dot { cursor: pointer; outline: none; }
+  .lfo-rink .dot.on .pt { fill: var(--ink); opacity: 1; r: 5; }
+  .lfo-rink .dot.on .hit { fill: color-mix(in oklab, var(--ink) 12%, transparent); }
+  .lfo-pick { margin-top: 10px; }
+  .lfo-pick select.t-away, .lfo-pick select.t-home { border-bottom-color: var(--team); }
+  .lfo-out { margin-top: 12px; }
+  .lfo-bar { display: flex; gap: 3px; margin: 0 0 8px; }
+  .lfo-seg { flex: var(--g) 1 0; min-width: 4.5em; background: color-mix(in oklab, var(--team) 22%, transparent); border-radius: 6px; padding: 6px 10px; font: 500 14px var(--ui); white-space: nowrap; }
+  .lfo-seg:last-child { text-align: right; }
+  .lfo-seg b { font: 700 22px var(--ui); color: var(--ink); display: block; }
+  .lfo-why { font: 400 14px/1.5 var(--ui); color: var(--ink-2); margin: 0; }
+  @media (max-width: 719px) { .lfo-grid { grid-template-columns: 1fr; } .lfo .xw { display: none; } }
+</style>
+
+<script>
+  const root = document.getElementById('lfo');
+  if (root) {
+    const away = root.dataset.away!, home = root.dataset.home!;
+    const now = document.getElementById('lfo-now') as HTMLElement;
+    const tables = document.getElementById('lfo-tables')!;
+    const signed = (d: number) => (Math.abs(d) < 0.05 ? '0.0' : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}`);
+    function drawNow(f: any) {
+      const rows = f?.notes?.faceoffs ?? [];
+      if (!rows.length) { now.hidden = true; return; }
+      now.hidden = false;
+      const name = (id: number) => f.names?.[id] ?? String(id);
+      tables.innerHTML = [0, 1].map((h) => {
+        const mine = rows.filter((r: any) => r.h === h);
+        const won = mine.reduce((s: number, r: any) => s + r.won, 0), n = mine.reduce((s: number, r: any) => s + r.n, 0), xw = mine.reduce((s: number, r: any) => s + r.xw, 0);
+        return `<table class="stbl t-${h ? 'home' : 'away'}"><caption class="lfo-cap"><span class="lfo-dotk"></span>${h ? home : away} won ${won} of ${n} · expected ${xw.toFixed(1)}</caption>
+          <thead><tr><th>Player</th><th>Won</th><th class="xw">Expected</th><th>+/−</th></tr></thead><tbody>${mine.map((r: any) => {
+            const d = r.won - r.xw;
+            return `<tr><th scope="row">${name(r.id)}</th><td>${r.won} of ${r.n}</td><td class="xw">${r.xw.toFixed(1)}</td><td class="${d >= 1 ? 'up' : d <= -1 ? 'down' : ''}">${signed(d)}</td></tr>`;
+          }).join('')}</tbody></table>`;
+      }).join('');
+    }
+    document.addEventListener('lc-live-file', (e: Event) => drawNow((e as CustomEvent).detail));
+    if ((window as any).lcLiveFile) drawNow((window as any).lcLiveFile);
+
+    const el = document.getElementById('lfo-data');
+    if (el) {
+      const D = JSON.parse(el.textContent!);
+      const A = document.getElementById('lfo-a') as HTMLSelectElement, H = document.getElementById('lfo-h') as HTMLSelectElement, M = document.getElementById('lfo-m') as HTMLSelectElement;
+      const out = document.getElementById('lfo-out')!;
+      const find = (a: string, id: number) => D.players[a].find((p: any) => p.id === id);
+      let dot = { k: 'C', x: 0, y: 0 };
+      const dots = root.querySelectorAll<SVGGElement>('.dot');
+      const pickDot = (g: SVGGElement) => { dots.forEach((d) => d.classList.toggle('on', d === g)); dot = { k: g.dataset.k!, x: Number(g.dataset.x), y: Number(g.dataset.y) }; calc(); };
+      dots.forEach((g) => { g.addEventListener('click', () => pickDot(g)); g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickDot(g); } }); });
+      function calc() {
+        const a = find(away, Number(A.value)), h = find(home, Number(H.value));
+        if (!a || !h) return;
+        const m = D.model;
+        const hdot = dot.k === 'C' ? 'C' : dot.y > 0 ? 'L' : 'R';
+        const hz = dot.x < -25 ? 'D' : dot.x > 25 ? 'O' : 'N';
+        const adot = hdot === 'L' ? 'R' : hdot === 'R' ? 'L' : 'C';
+        const hs = hdot === 'C' || !h.h ? 0 : h.h === hdot ? 1 : -1;
+        const as = adot === 'C' || !a.h ? 0 : a.h === adot ? 1 : -1;
+        const side = (hs === 1 ? 1 : 0) - (as === 1 ? 1 : 0);
+        const pp = M.value === 'hpp' ? 1 : 0, pk = M.value === 'app' ? 1 : 0;
+        const z = m.b + m.ctx[0] * pp + m.ctx[1] * pk + m.ctx[2] * (hz === 'O' ? 1 : 0) + m.ctx[3] * (hz === 'D' ? 1 : 0) + m.ctx[4] * side + (h.s ?? m.mu) - (a.s ?? m.mu);
+        const ph = 1 / (1 + Math.exp(-z));
+        const pa = 1 - ph;
+        const sideWord = (p: any, s: number) => (s === 1 ? `${p.last} is on his strong side` : s === -1 ? `${p.last} is on his weak side` : '');
+        const why = [sideWord(a, as), sideWord(h, hs)].filter(Boolean).join(' and ');
+        const few = [a, h].filter((p) => p.d < D.few).map((p) => `${p.name} has taken only ${p.d} draws over this season and last, so the model leans on an average faceoff man for him`);
+        out.innerHTML = `<div class="lfo-bar"><span class="lfo-seg t-away" style="--g:${Math.max(pa, 0.12)}"><b>${Math.round(pa * 100)}%</b>${a.n} ${a.last}</span>
+          <span class="lfo-seg t-home" style="--g:${Math.max(ph, 0.12)}"><b>${Math.round(ph * 100)}%</b>${h.n} ${h.last}</span></div>
+          <p class="lfo-why">${why ? `${why[0].toUpperCase()}${why.slice(1)}.` : dot.k === 'C' ? 'At center ice, neither side of the dot favors either man.' : 'Stick hands unknown, so the side of the dot isn’t counted.'}${few.length ? ` ${few.join('. ')}.` : ''}</p>`;
+      }
+      [A, H, M].forEach((s) => s.addEventListener('change', calc));
+      pickDot(root.querySelector<SVGGElement>('.dot[data-k="C"]')!);
+    }
+  }
+</script>

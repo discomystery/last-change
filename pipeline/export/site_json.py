@@ -73,6 +73,11 @@ def run(season: int) -> dict:
     home.run(season)  # the home page: last night, the coming games, league leaders (reads the stories above)
     from pipeline.export import intros
     intros.run()  # plain-English intros for team and player pages: reads the JSON written above
+    from pipeline.live import reference
+    try:
+        reference.write_lineups(season)  # the live page's lineup sheet: usual lines in sweater numbers, every trio and pair used
+    except Exception as e:  # the live page then shows no lineup sheet; never stop the export for it
+        print(f"live lineups skipped: {e!r}")
     return {"team_list": n_teams, "schedule_games": n_games, "players": n_players}
 
 

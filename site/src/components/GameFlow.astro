@@ -276,6 +276,7 @@ const base = import.meta.env.BASE_URL;
         T = END; soN = g.so.length;
         draw();
         if (g.live) document.dispatchEvent(new CustomEvent('lc-live', { detail: { ...g.live, word: liveWord(g.live) } }));
+        if (g.live) { (window as any).lcLiveFile = f; document.dispatchEvent(new CustomEvent('lc-live-file', { detail: f })); }  // the live page's flags, lineups and faceoffs
         if (LIVE) { if (!g.final) refresh(); } else watchForPlay();
       }
     }
