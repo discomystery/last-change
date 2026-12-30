@@ -91,12 +91,21 @@ const tip = (r: Row) => {
 };
 // One scale for the whole game so bars compare across both teams. Gains stack right of zero and losses left, so the
 // scale runs from the biggest stack of losses to the biggest stack of gains. A goalie's night can be far bigger either
-// way; his bar stops at the edge rather than shrinking everyone else's.
+// way; rather than shrinking everyone else's, his bar smashes through the edge of the card and keeps going (KJ,
+// 2026-12-30): `brk` says which way it broke, how hard (1 to 3, by how far past the scale he went) and how far past
+// the scale it runs, as a share of the scale's width. Where there's room, the bar is simply drawn that much longer.
 const sk = d ? d.players.filter((r) => r.pos !== 'G').map(pieces) : [];
 const sum = (ps: Piece[], sign: number) => ps.reduce((a, p) => a + (Math.sign(p.v) === sign ? p.v : 0), 0);
 const lo = Math.min(-0.5, ...sk.map((ps) => sum(ps, -1))), hi = Math.max(0.5, ...sk.map((ps) => sum(ps, 1)));
 const at = (v: number) => Math.max(0, Math.min(100, (100 * (v - lo)) / (hi - lo)));
 const zero = at(0);
+const brk = (r: Row) => {
+  const ps = pieces(r), dn = sum(ps, -1), up = sum(ps, 1);
+  const hard = (x: number) => (x < 1.4 ? 1 : x < 2 ? 2 : 3);
+  const past = (x: number) => +(x / (hi - lo)).toFixed(4);
+  return dn < lo - 0.005 ? [-1, hard(dn / lo), past(lo - dn)] : up > hi + 0.005 ? [1, hard(up / hi), past(up - hi)] : 0;
+};
+const broke = !!d && d.players.some((r) => brk(r));
 // Lay the pieces out from zero outwards: gains to the right in part order, losses to the left.
 const layout = (r: Row) => {
   let up = 0, down = 0;
@@ -136,14 +145,15 @@ const detail = order.flatMap((t) => (d?.players ?? []).filter((r) => r.team === 
 })));
 // The rows themselves are drawn by the browser from this compact list (the script below), which keeps about 50 KB of
 // repeated row markup out of every post-game page. Per row: id, name, his page (or 0), line tags, first tag, tag text,
-// sort key, number, report-card pill (or 0), bar pieces [part, left, width, shade, loss], percentile and its tooltip.
+// sort key, number, report-card pill (or 0), bar pieces [part, left, width, shade, loss], percentile and its tooltip,
+// position group, and whether the bar breaks out of the card ([direction, how hard] or 0).
 const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
   const of = new Map<number, string>();
   units(t).forEach((u) => u.ids.forEach((i) => of.set(i, of.has(i) ? `${of.get(i)} ${u.key}` : u.key)));
   return [t, { side: side(t), pale: pale(t), rows: d!.players.filter((r) => r.team === t).map((r) => [
     r.id, r.name, playerHref(r.id) ?? 0, of.get(r.id) ?? (r.pos === 'G' ? 'G' : ''), of.get(r.id)?.split(' ')[0] ?? '',
     of.get(r.id)?.replace(' ', '/') ?? (r.pos === 'G' ? 'G' : ''), r.score.toFixed(3), one(r.score), pills.get(r.id) ?? 0,
-    layout(r).map((p) => [p.key, +p.l.toFixed(1), +p.w.toFixed(1), p.mix, p.v < 0 ? 1 : 0]), r.pct ?? null, r.pct != null ? tip(r) : 0, peer[r.pos] ?? 'forwards']) }];
+    layout(r).map((p) => [p.key, +p.l.toFixed(1), +p.w.toFixed(1), p.mix, p.v < 0 ? 1 : 0]), r.pct ?? null, r.pct != null ? tip(r) : 0, peer[r.pos] ?? 'forwards', brk(r)]) }];
 }));
 ---
 {d && d.players.length > 0 && (
@@ -191,7 +201,7 @@ const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
         </div>
       );
     })}
-    <p class="note">Tap a player to see where his number came from.</p>
+    <p class="note">Tap a player to see where his number came from.{broke && ' A goalie’s night can be bigger than any skater’s, so his bar can run past the others, and one too big for the space smashes through the edge.'}</p>
   </Section>
 )}
 
@@ -210,17 +220,128 @@ const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
       const cid = [...ol.attributes].find((a) => /^data-(s-|astro-cid-)/.test(a.name));
       const c = cid ? ` ${cid.name}` : '';
       const t = esc(ol.dataset.rows), pale = T.pale ? ' pale' : '';
-      ol.innerHTML = T.rows.map(([id, name, href, unit, key, tag, s, v, pill, pcs, pct, tip, peer], i) => {
+      ol.innerHTML = T.rows.map(([id, name, href, unit, key, tag, s, v, pill, pcs, pct, tip, peer, brk], i) => {
         const link = href ? `<a class="plink" href="${esc(href)}">${esc(name)}</a>` : `<span>${esc(name)}</span>`;
-        const bar = pcs.map(([k, l, w, mix, neg]) => `<span class="sw-piece${neg ? ' neg' : ''}" data-part="${k}" style="left:${l}%;width:${w}%;--mix:${mix}%"${c}></span>`).join('');
+        let bar = pcs.map(([k, l, w, mix, neg]) => `<span class="sw-piece${neg ? ' neg' : ''}" data-part="${k}" style="left:${l}%;width:${w}%;--mix:${mix}%"${c}></span>`).join('');
+        // Off the scale: the outermost piece carries on through the wall (its shade), and the crack is drawn once the
+        // row is on screen and we know where the card's edge is (fitBreaks below).
+        if (brk) {
+          const end = pcs.reduce((a, p) => ((brk[0] < 0 ? p[1] < a[1] : p[1] + p[2] > a[1] + a[2]) ? p : a), pcs[0]);
+          bar += `<span class="sw-brk" data-dir="${brk[0] < 0 ? 'l' : 'r'}" data-lvl="${brk[1]}" data-past="${brk[2]}" style="--mix:${end?.[3] ?? 100}%"${c}><span class="sw-ext"${c}></span></span>`;
+        }
         const pips = pct == null ? '' : `<p class="sw-dp"${c}><span class="pips" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" tabindex="0">${[1, 2, 3, 4, 5].map((n) => `<i${n <= Math.max(1, Math.min(5, Math.ceil(pct / 20))) ? ' class="on"' : ''}></i>`).join('')}</span> Better than ${pct}% of nights by ${peer} last season.</p>`;
-        return `<li class="sw-item t-${T.side}${pale}" data-t="${t}" data-s="${s}" data-unit="${esc(unit)}" style="--i:${Math.min(i, 20)}"${c}>`
+        return `<li class="sw-item t-${T.side}${pale}" data-t="${t}" data-s="${s}" data-unit="${esc(unit)}"${brk ? ` data-id="${id}"` : ''} style="--i:${Math.min(i, 20)}"${c}>`
           + `<div class="sw-row" role="button" tabindex="0" aria-expanded="false"${c}><span class="sw-name"${c}>${link}<span class="sw-tag" data-key="${esc(key)}"${c}>${esc(tag)}</span></span>`
           + `<span class="sw-foot"${c}>Swing tonight</span><span class="sw-bar" aria-hidden="true" style="--z:${R.z}%"${c}><span class="sw-zero" style="left:${R.z}%"${c}></span>${bar}</span>`
           + `<strong class="sw-n"${c}>${esc(v)}</strong>${pill ? `<span class="sw-pill ${R.cls[pill]}"${c}>${R.words[pill]}</span>` : `<span${c}></span>`}</div>`
           + `<div class="sw-det" hidden${c}>${pips}</div></li>`;
       }).join('');
     });
+  })();
+  // Off-scale bars (KJ, 2026-12-30): where there's room beside the bar, it is simply drawn at its true length. Where
+  // there isn't, it smashes out: on phones through the card's own border, carrying on past it; on wider screens, where
+  // it sits between the name and the number, through a thin pane as far out as it can go. The cracks and shards come
+  // from the player's id, so the same break looks the same every visit. Redrawn when the cards change size (team menu, opening a player, rotating).
+  (() => {
+    const brks = [...document.querySelectorAll('.sw-brk')];
+    if (!brks.length) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const seed = (n) => () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const f = (v) => +v.toFixed(1);
+    const pts = (a) => a.map(([x, y]) => `${f(x)},${f(y)}`).join(' ');
+    // Drawn for a break to the left (the wall at x = 0, the outside at negative x); a right break is mirrored by CSS.
+    const draw = (id, lvl, h, wall) => {
+      const R = seed(id * 7 + lvl), r = (a, b) => a + (b - a) * R();
+      const g = h + 2 + lvl, out = [], tip = 7 + 2 * lvl;
+      // Under everything: the shadow the bar casts on the page where it sticks out, a little below and soft.
+      out.push(`<polygon class="sd" points="${pts([[-tip + 1, -h + 2], [0, -h + 2], [0, h + 2.2], [-tip + 2, h + 2.2], [-tip - 0.5, h * 0.4 + 2], [-tip + 2, 2]])}"/>`);
+      if (wall) {
+        // A pane of glass at the end of the room: a lit face and a shaded face, its two broken ends bent outward.
+        [-1, 1].forEach((sg) => {
+          const bx = r(-2.6, -1.4), by = sg * (g + r(0.5, 2));
+          out.push(`<path class="wd" d="M0.6 ${f(sg * 17)}L0.6 ${f(sg * (g + 2.5))}L${f(bx + 0.6)} ${f(by)}"/>`);
+          out.push(`<path class="wl" d="M-0.4 ${f(sg * 17)}L-0.4 ${f(sg * (g + 2.5))}L${f(bx - 0.4)} ${f(by)}"/>`);
+        });
+      } else {
+        // The hole in the card's border, the card's broken edge shaded where it was chipped, and the border's two
+        // torn ends peeled outward.
+        out.push(`<polygon class="hole" points="${pts([[-3.5, -g + 1], [-1, -g - r(1, 3)], [0.8, -g + r(-1, 1)], [2.6, -g + 2], [2.6, g - 2], [0.8, g + r(-1, 1)], [-1, g + r(1, 3)], [-3.5, g - 1]])}"/>`);
+        [-1, 1].forEach((sg) => {
+          const y = sg * (g - 0.5), c = r(2.5, 4);
+          out.push(`<polygon class="chip" points="${pts([[0.4, y - sg * 0.5], [c, y - sg * r(1.5, 2.5)], [c * 0.6, y - sg * r(3.5, 5)], [0.4, y - sg * r(4.5, 6)]])}"/>`);
+          out.push(`<path class="flap" d="M0 ${f(sg * (g + 3))}L${f(r(-2.2, -1.2))} ${f(sg * (g + 0.4))}"/>`);
+        });
+      }
+      const lines = [];
+      // Cracks running up and down the wall from the hole, a branch or two off them, and a few into the card.
+      [-1, 1].forEach((sg) => {
+        let x = r(-0.6, 0.6), y = sg * (g + 0.5); const run = [[x, y]];
+        for (let k = 0; k < 2 + lvl; k++) { x = Math.max(-2.5, Math.min(2.5, x + r(-1.8, 1.8))); y += sg * r(2.5, 4.5); run.push([x, y]); }
+        lines.push(run);
+        if (lvl > 1) { const [bx, by] = run[1 + Math.floor(R() * 2)]; lines.push([[bx, by], [bx + r(3, 6), by + sg * r(1, 3)], [bx + r(6, 9), by + sg * r(3, 6)]]); }
+      });
+      for (let k = 0; k < lvl; k++) {
+        const sg = k % 2 ? 1 : -1, y0 = sg * r(h * 0.7, g), x1 = r(3, 6), y1 = y0 + sg * r(1, 4);
+        lines.push([[1.5, y0], [x1, y1], [x1 + r(3, 4 + lvl * 2), y1 + sg * r(2, 6)]]);
+      }
+      if (lvl === 3) lines.push([[-1, -g * 0.6], [-r(4, 6), -g - r(1, 3)], [-r(8, 10), -g - r(3, 6)]]);
+      // Each crack is cut into the surface: a dark line with a faint lit line just below it.
+      lines.forEach((l) => out.push(`<polyline class="ch" pathLength="1" points="${pts(l.map(([x, y]) => [x + 0.35, y + 0.55]))}"/><polyline class="c" pathLength="1" points="${pts(l)}"/>`));
+      // Shards of glass thrown clear, above and below the bar's line so they never sit on it: each a body, a lit
+      // facet and a bright edge, with a soft shadow under it (bigger ones fly further and sit higher).
+      for (let k = 0; k < [2, 4, 6][lvl - 1]; k++) {
+        const s = r(1.8, 3.6 + lvl * 0.3), sg = k % 2 ? 1 : -1, x = -r(4, 12), y = sg * r(h + 1.5, 15);
+        const sl = R() < 0.35 ? 1.8 : 1;
+        const P = [[0, -s * sl], [s * r(0.7, 1), s * r(0.2, 0.6)], [s * r(-0.1, 0.3), s * r(0.6, 0.9)], [-s * r(0.6, 1), s * r(0.1, 0.5)]];
+        const C = [P.reduce((a, q) => a + q[0], 0) / 4, P.reduce((a, q) => a + q[1], 0) / 4];
+        const lift = f(0.6 + s * 0.25);
+        out.push(`<g class="sh" style="--x:${f(x)}px;--y:${f(y)}px;--r:${Math.round(r(-90, 90))}deg"><polygon class="shs" transform="translate(${lift} ${lift})" points="${pts(P)}"/><polygon class="shb" points="${pts(P)}"/><polygon class="shl" points="${pts([P[3], P[0], C])}"/><polyline class="she" points="${pts([P[3], P[0], P[1]])}"/></g>`);
+      }
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '-14 -24 38 48');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.innerHTML = out.join('');
+      return svg;
+    };
+    // Where the bar has to stop: the card's edge, and beside the bar whatever sits in its row (the name or "Swing
+    // tonight" to the left, the number to the right), measured by its text so empty column space counts as room.
+    const textEdge = (el, left) => {
+      if (!el || !el.offsetParent) return null;
+      const g = document.createRange(); g.selectNodeContents(el);
+      const r = g.getBoundingClientRect();
+      return r.width ? (left ? r.right : r.left) : null;
+    };
+    const fit = () => brks.forEach((b) => {
+      const bar = b.parentElement, card = b.closest('.card'), item = b.closest('.sw-item');
+      const br = bar.getBoundingClientRect(), cr = card?.getBoundingClientRect();
+      if (!cr || !br.width) return;
+      const left = b.dataset.dir === 'l', d = left ? br.left - cr.left : cr.right - br.right;
+      const near = d <= 48, lv = +b.dataset.lvl, need = +b.dataset.past * br.width;
+      let room = d - 8;
+      const mid = (br.top + br.bottom) / 2;
+      const beside = left ? [...item.querySelectorAll('.sw-name, .sw-foot')] : [item.querySelector('.sw-n')];
+      beside.forEach((el) => {
+        const rr = el?.getBoundingClientRect();
+        if (!rr || rr.top > mid || rr.bottom < mid) return;
+        const e = textEdge(el, left);
+        if (e != null) room = Math.min(room, (left ? br.left - e : e - br.right) - 14);
+      });
+      // It fits: just a longer bar. It doesn't: on a phone it smashes the card's border; elsewhere it runs as far as
+      // it can and smashes a pane there.
+      const fits = need <= room, wall = !fits && !near;
+      const out = fits ? 0 : near ? d - 0.5 : Math.max(0, room - 7 - 2 * lv);
+      b.style.setProperty('--out', `${f(out)}px`);
+      b.style.setProperty('--len', `${f(need)}px`);
+      b.classList.toggle('long', fits);
+      const mode = fits ? 'long' : `${wall ? 'w' : 'b'}${Math.round(br.height)}`;
+      if (b.dataset.mode === mode) return;
+      b.dataset.mode = mode;
+      b.querySelector('svg')?.remove();
+      if (!fits) b.append(draw(+item.dataset.id || 1, lv, br.height / 2, wall));
+    });
+    fit();
+    const ro = new ResizeObserver(() => requestAnimationFrame(fit));
+    document.querySelectorAll('.sw-team').forEach((c) => ro.observe(c));
   })();
   // "Show [both teams together | team] highlighting [line]": opens on every player of both teams in one ranked list,
   // each bar in his own team's colour (Sora, 2026-10-29). Picking one team shows its card and the line menu; picking a
@@ -394,9 +515,40 @@ const rowData = !d ? {} : Object.fromEntries(order.map((t) => {
   .lit .sw-item:not(.on) { opacity: 0.28; }
   .sw-name { display: flex; align-items: baseline; gap: 8px; font: 600 15px/1.3 var(--ui); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sw-tag { font: 600 11px var(--ui); letter-spacing: 0.04em; color: var(--ink-3); cursor: pointer; }
-  .sw-bar { position: relative; height: 16px; }
+  .sw-bar { position: relative; height: 16px; isolation: isolate; }
   .sw-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--ink-3); }
   .sw-piece { position: absolute; top: 0; bottom: 0; background: color-mix(in oklab, var(--team) var(--mix), var(--sw-base)); background-clip: padding-box; border: 0 solid transparent; border-width: 0 1px; border-radius: 3px; }
+  /* Off the scale (KJ, 2026-12-30; sits under the pieces, inside the bar, so the join never shows): the bar breaks through the card's border, or a thin pane at the end of the scale,
+     and its outermost piece carries on outside. The origin sits on the wall at the bar's centre line; everything is
+     drawn for a break to the left and mirrored for one to the right. */
+  .sw-brk { position: absolute; top: 0; bottom: 0; left: 0; width: 0; z-index: -1; pointer-events: none; transform: translateX(calc(-1 * var(--out, 0px))); --crack: color-mix(in oklab, var(--ink-3) 75%, transparent); }
+  .sw-brk[data-dir="r"] { left: 100%; transform: translateX(var(--out, 0px)) scaleX(-1); }
+  .sw-ext { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(-7px - 2px * var(--lv, 1)); width: calc(var(--out, 0px) + 13px + 2px * var(--lv, 1)); background: color-mix(in oklab, var(--team) var(--mix), var(--sw-base));
+    clip-path: polygon(3px 0, 100% 0, 100% 100%, 5px 100%, 0 72%, 4px 48%, 1px 22%); }
+  .sw-brk.long .sw-ext { left: calc(-1 * var(--len, 0px)); width: calc(var(--len, 0px) + 6px); clip-path: none; border-radius: 3px 0 0 3px; }
+  .sw-brk[data-lvl="2"] { --lv: 2; }
+  .sw-brk[data-lvl="3"] { --lv: 3; }
+  .sw-brk :global(svg) { position: absolute; left: -14px; top: 50%; width: 38px; height: 48px; margin-top: -24px; overflow: visible; }
+  .sw-brk :global(.hole) { fill: var(--ice); }
+  /* Depth: light comes from the top left. Lit edges use --glint, shadows --shade (stronger on the dark page). */
+  .sw-brk { --glint: rgba(255, 255, 255, 0.85); --shade: rgba(15, 28, 43, 0.22); --glass: color-mix(in oklab, #9fc3e6 35%, var(--sheet)); }
+  @media (prefers-color-scheme: dark) { .sw-brk { --glint: rgba(230, 237, 243, 0.32); --shade: rgba(0, 0, 0, 0.6); --glass: color-mix(in oklab, #8fb3e8 30%, var(--sheet)); } }
+  .sw-brk :global(.sd) { fill: var(--shade); filter: blur(1.2px); }
+  .sw-brk :global(.chip) { fill: var(--shade); opacity: 0.55; }
+  .sw-brk :global(.flap) { stroke: var(--rule); stroke-width: 1.2; stroke-linecap: round; fill: none; }
+  .sw-brk :global(.wl) { stroke: var(--glint); stroke-width: 1; fill: none; stroke-linejoin: round; }
+  .sw-brk :global(.wd) { stroke: color-mix(in oklab, var(--ink-3) 70%, transparent); stroke-width: 1; fill: none; stroke-linejoin: round; }
+  .sw-brk :global(.c) { stroke: var(--crack); stroke-width: 0.8; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  .sw-brk :global(.ch) { stroke: var(--glint); stroke-width: 0.6; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  .sw-brk :global(.sh) { transform-box: view-box; transform-origin: 0 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); }
+  .sw-brk :global(.shs) { fill: var(--shade); filter: blur(0.6px); }
+  .sw-brk :global(.shb) { fill: var(--glass); fill-opacity: 0.8; stroke: color-mix(in oklab, var(--ink-3) 60%, transparent); stroke-width: 0.45; stroke-linejoin: round; }
+  .sw-brk :global(.shl) { fill: var(--glint); opacity: 0.7; }
+  .sw-brk :global(.she) { stroke: var(--glint); stroke-width: 0.5; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  /* The lip of the hole shades the bar just where it comes out, and the broken tip catches the light. */
+  .sw-ext::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(2px + 2px * var(--lv, 1)); width: 5px; background: linear-gradient(to left, var(--shade), transparent); opacity: 0.5; }
+  .sw-ext::before { content: ''; position: absolute; left: 0; top: 0; width: calc(7px + 2px * var(--lv, 1)); height: 35%; background: linear-gradient(to bottom, color-mix(in oklab, var(--glint) 60%, transparent), transparent); }
+  .sw-brk.long .sw-ext::after, .sw-brk.long .sw-ext::before { content: none; }
   /* Quiet text here; the full pill lives on the report cards below. */
   .sw-pill { justify-self: start; font: 600 13px var(--ui); color: var(--ink-3); white-space: nowrap; }
   .sw-pill.did, .sw-pill.huge { color: var(--ink); }
