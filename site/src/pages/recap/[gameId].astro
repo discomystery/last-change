@@ -15,6 +15,7 @@ import LineMatchups from '../../components/LineMatchups.astro';
 import LineCompare from '../../components/LineCompare.astro';
 import FaceoffCard from '../../components/FaceoffCard.astro';
 import PowerPlays from '../../components/PowerPlays.astro';
+import GameStandout from '../../components/GameStandout.astro';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import SectionNav from '../../components/SectionNav.astro';
@@ -226,8 +227,10 @@ const hasFlow = existsSync(resolve(process.cwd(), 'public/data/flow', `${r.game_
 // Power plays: data/powerplays/{id}.json (export/power_plays.py), read at build time; none when neither team had one.
 const ppFile = resolve(process.cwd(), 'public/data/powerplays', `${r.game_id}.json`);
 const hasPP = existsSync(ppFile) && JSON.parse(readFileSync(ppFile, 'utf8')).list.length > 0;
+// What stood out: the live page's notes, frozen at the end of the game (export/standout.py), read at build time.
+const hasStandout = existsSync(resolve(process.cwd(), 'public/data/standout', `${r.game_id}.json`));
 const nav = [
-  ['story', 'Overview'], ...(dw ? [['replays', 'Run it back']] : []), ...(hasFlow ? [['flow', 'Flow']] : []), ['preview', 'Preview review'],
+  ['story', 'Overview'], ...(dw ? [['replays', 'Run it back']] : []), ...(hasFlow ? [['flow', 'Flow']] : []), ...(hasStandout ? [['standout', 'Stood out']] : []), ['preview', 'Preview review'],
   ...(hasImpact ? [['swing', 'Swing']] : []), ...(hasJobs ? [['jobs', 'Players']] : []), ['goalies', 'Goalies'],
 ];
 const dots = replays ? [...Array(replays.away).fill('away'), ...Array(replays.tie).fill('tie'), ...Array(replays.home).fill('home')] : [];
@@ -299,6 +302,8 @@ import GameSwitch from '../../components/GameSwitch.astro';
       <LineMatchups id={r.game_id} awayPlace={place(away)} homePlace={place(home)} />
     </Section>
   )}
+
+  <GameStandout id={r.game_id} />
 
   <Section id="preview" title="Preview review" placeholder={false} takeaway={takeaway} lead>
     <Fragment slot="explain">

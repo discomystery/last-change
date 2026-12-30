@@ -1,0 +1,94 @@
+---
+// Post-game "What stood out" (KJ, 2026-12-30, thread "Keep live-page insights for postgame"): the live page's "What
+// stands out" kept after the game. Read at build time from standout/{id}.json (pipeline/export/standout.py), which is
+// frozen from the same notes the live page showed: the final ones told after the fact, then any note from an
+// intermission that the end of the game no longer told ("Along the way"), and the pace lanes (this game against every
+// game of this season and last through regulation: hatched band = the middle 80% of games, tick = the typical game,
+// dot = this game). Renders nothing when there is no file. Styles mirror LiveStandout's.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Section from './Section.astro';
+
+type Item = { tag: string; text: string };
+type Pace = { k: string; v: number; pct: number; med: number; lo: number; hi: number; at: number };
+type File = { game_id: number; items: Item[]; pace: Pace[]; breaks: { label: string; items: Item[] }[] };
+
+interface Props { id: number }
+const { id } = Astro.props;
+const path = resolve(process.cwd(), 'public/data/standout', `${id}.json`);
+const so: File | null = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+const LABEL: Record<string, [string, string]> = { sog: ['Shots on goal', 'both teams'], att: ['Shot attempts', 'both teams'], xg: ['Expected goals', 'both teams'],
+  hits: ['Hits', 'both teams'], pens: ['Penalties', 'both teams'], gap: ['Gap in shots on goal', 'between the teams'] };
+const pctWord = (p: number) => (p >= 50 ? `more than in ${Math.round(p)}% of games` : `fewer than in ${Math.round(100 - p)}% of games`);
+const fmt = (p: Pace, v: number, d = 2) => (p.k === 'xg' ? v.toFixed(d) : String(Math.round(v)));
+const lanes = (so?.pace ?? []).filter((p) => LABEL[p.k]).map((p) => {
+  const max = Math.max(p.hi * 1.35, p.v * 1.08, 1);
+  const pos = (v: number) => Math.min(100, (100 * v) / max);
+  return { ...p, label: LABEL[p.k], l: pos(p.lo), w: pos(p.hi) - pos(p.lo), m: pos(p.med), d: pos(p.v) };
+});
+const at = lanes[0]?.at ?? 0;
+const when = at >= 3600 ? 'through regulation' : `after ${Math.floor(at / 60)} minutes`;
+const show = !!so && (so.items.length > 0 || so.breaks.length > 0 || lanes.length > 0);
+---
+{show && so && (
+  <Section id="standout" title="What stood out" placeholder={false} takeaway="Kept from the live page: what the numbers flagged during the game, against what these teams and players usually do and every game of this season and last.">
+    <Fragment slot="explain">
+      <p class="note">Worked out once, as the game ended, with the same numbers the live page used, so these are the notes the live page showed, told after the fact. Notes from an intermission that the end of the game no longer showed are under Along the way. Never a win chance.</p>
+    </Fragment>
+    <div class="gso">
+      <div class="gso-notes">
+        {so.items.length > 0 ? (
+          <ul class="gso-items">{so.items.map((i) => <li><span class="chip">{i.tag}</span>{i.text}</li>)}</ul>
+        ) : (
+          <p class="gso-none">Nothing out of the ordinary by the end of the game.</p>
+        )}
+        {so.breaks.length > 0 && (
+          <div class="gso-along">
+            <h3 class="sub gso-sub">Along the way</h3>
+            {so.breaks.map((b) => (
+              <>
+                <p class="mini-h">{b.label}</p>
+                <ul class="gso-items quiet">{b.items.map((i) => <li><span class="chip">{i.tag}</span>{i.text}</li>)}</ul>
+              </>
+            ))}
+          </div>
+        )}
+      </div>
+      {lanes.length > 0 && (
+        <div class="card gso-pace">
+          <h3 class="h">This game against others</h3>
+          <p class="gso-lede">Where this game finished {when}, among every game of this season and last at the same point.</p>
+          {lanes.map((p) => (
+            <div class="gso-lane" data-tip={`${p.label[0]}, ${p.label[1]}: ${fmt(p, p.v)}, ${pctWord(p.pct)} ${when}. Typical: ${fmt(p, p.med)}. Most games: ${fmt(p, p.lo, 1)} to ${fmt(p, p.hi, 1)}.`}>
+              <div class="gso-top"><span>{p.label[0]} <b>{fmt(p, p.v)}</b></span><small>{p.pct >= 80 || p.pct <= 20 ? pctWord(p.pct) : 'about usual'}</small></div>
+              <div class="gso-track"><span class="gso-band" style={`left:${p.l.toFixed(1)}%;width:${p.w.toFixed(1)}%`}></span><span class="gso-tick" style={`left:${p.m.toFixed(1)}%`}></span><span class="gso-dot" style={`left:${p.d.toFixed(1)}%`}></span></div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  </Section>
+)}
+
+<style>
+  .gso { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+  .gso-items { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .gso-items li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; font: 400 16px/1.5 var(--body); color: var(--ink); }
+  .gso-items.quiet li { background: none; font-size: 15px; color: var(--ink-2); }
+  .gso-items .chip { margin-right: 8px; vertical-align: 2px; }
+  .gso-none { font: 400 15px/1.5 var(--body); color: var(--ink-3); margin: 0; }
+  .gso-along { margin-top: 22px; }
+  .gso-sub { margin: 0 0 8px; }
+  .gso-along .mini-h { margin: 12px 0 8px; }
+  .gso-pace .h { font: 600 20px/1.15 var(--display); margin: 0 0 6px; }
+  .gso-lede { font: 400 14px/1.5 var(--body); color: var(--ink-2); margin: 0 0 10px; }
+  .gso-lane { margin: 0 0 12px; }
+  .gso-top { display: flex; justify-content: space-between; gap: 8px; font: 500 14px var(--ui); color: var(--ink-2); }
+  .gso-top b { color: var(--ink); font-weight: 700; }
+  .gso-top small { font: 500 12px var(--ui); color: var(--ink-3); }
+  .gso-track { position: relative; height: 14px; margin-top: 5px; background: var(--track); border-radius: 99px; }
+  .gso-band { position: absolute; top: 0; bottom: 0; background: var(--luck); border-radius: 99px; }
+  .gso-tick { position: absolute; top: 1px; bottom: 1px; width: 2px; margin-left: -1px; background: color-mix(in oklab, var(--ink) 50%, transparent); }
+  .gso-dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); }
+  @media (max-width: 899px) { .gso { grid-template-columns: 1fr; } }
+</style>

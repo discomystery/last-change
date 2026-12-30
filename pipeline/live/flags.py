@@ -297,12 +297,17 @@ def lines(units, ref: dict, abbr: tuple[str, str], dressed: dict[int, set[int]],
 LABEL_WORDS = {"L1": "first line", "L2": "second line", "L3": "third line", "L4": "fourth line", "P1": "top pair", "P2": "second pair", "P3": "third pair"}
 
 
-def items(notes: dict, sec: int, names: dict[int, str], short: dict[int, str], team: tuple[dict, dict]) -> list[dict]:
-    """The "What stands out" sentences, strongest first. `team` holds each side's {nick, place}; `names` full names."""
+def items(notes: dict, sec: int, names: dict[int, str], short: dict[int, str], team: tuple[dict, dict], past: bool = False) -> list[dict]:
+    """The "What stands out" sentences, strongest first. `team` holds each side's {nick, place}; `names` full names.
+    `past`: the game is over, so the sentences are told after the fact (the post-game page keeps them: export/standout.py).
+    Each item has a `key` naming what it is about, so a note from an earlier intermission can be left out when the final
+    list tells the same thing."""
     out = []
+    V = lambda now, then: then if past else now
     full = lambda p: names.get(p) or short.get(p) or str(p)
     nick = lambda h: f"the {team[h].get('nick') or team[h].get('abbr')}"
     Nick = lambda h: f"The {team[h].get('nick') or team[h].get('abbr')}"
+    NickS = lambda h: Nick(h) + ("’" if Nick(h).endswith("s") else "’s")  # the Lightning’s, the Predators’
     place = lambda h: team[h].get("place") or team[h].get("abbr")
     minute = sec // 60
     if minute >= MIN_MINUTE:
@@ -313,47 +318,48 @@ def items(notes: dict, sec: int, names: dict[int, str], short: dict[int, str], t
             val = f"{p['v']:.2f}" if p["k"] == "xg" else str(p["v"])
             thru = _thru(p["at"])
             if p["pct"] >= PCT_FLAG and p["v"] > p["hi"]:
-                out.append({"tag": "Pace", "score": p["pct"], "text": f"{val} {word} between the two teams {thru}: more than in {p['pct']}% of games at this point."})
+                out.append({"tag": "Pace", "key": f"pace:{p['k']}", "score": p["pct"], "text": f"{val} {word} between the two teams {thru}: more than in {p['pct']}% of games{V(' at this point', '')}."})
             elif p["pct"] <= 100 - PCT_FLAG and p["v"] < p["lo"]:
                 share = 100 - p["pct"]
-                out.append({"tag": "Pace", "score": share, "text": f"Only {val} {word} between the two teams {thru}: fewer than in {share}% of games at this point."})
+                out.append({"tag": "Pace", "key": f"pace:{p['k']}", "score": share, "text": f"Only {val} {word} between the two teams {thru}: fewer than in {share}% of games{V(' at this point', '')}."})
         gap = next((p for p in notes.get("pace") or [] if p["k"] == "gap"), None)
         tm = notes.get("teams") or []
         if gap and gap["pct"] >= 95 and len(tm) == 2:
             lead = 0 if tm[0]["sog"] > tm[1]["sog"] else 1
-            out.append({"tag": "One-sided", "score": gap["pct"],
-                        "text": f"{Nick(lead)} lead {tm[lead]['sog']}-{tm[1 - lead]['sog']} in shots on goal. Only {100 - gap['pct']}% of games are this lopsided {_thru(gap['at'])}."})
+            out.append({"tag": "One-sided", "key": "gap", "score": gap["pct"],
+                        "text": V(f"{Nick(lead)} lead {tm[lead]['sog']}-{tm[1 - lead]['sog']} in shots on goal. Only {100 - gap['pct']}% of games are this lopsided {_thru(gap['at'])}.",
+                                  f"{Nick(lead)} outshot {nick(1 - lead)} {tm[lead]['sog']}-{tm[1 - lead]['sog']}. Only {100 - gap['pct']}% of games are that lopsided {_thru(gap['at'])}.")})
         for t in tm:
             h = t["h"]
             if t["lo"] is not None and t["lo"] < 0.04 and t["sog_x"] - t["sog"] >= 4:
-                out.append({"tag": "Quiet", "score": 90 + 10 * (1 - t["lo"]),
-                            "text": f"{Nick(h)} have {t['sog']} shots on goal. Against {place(1 - h)}, with tonight’s score, they’d usually have about {t['sog_x']:.0f} by now."})
+                out.append({"tag": "Quiet", "key": f"team:{h}", "score": 90 + 10 * (1 - t["lo"]),
+                            "text": f"{Nick(h)} {V('have', 'had')} {t['sog']} shots on goal. Against {place(1 - h)}, {V('with tonight’s score, they’d usually have about', 'with the score as it went, they’d usually have had about')} {t['sog_x']:.0f}{V(' by now', '')}."})
             elif t["hi"] is not None and t["hi"] < 0.04 and t["sog"] - t["sog_x"] >= 4:
-                out.append({"tag": "Busy", "score": 90 + 10 * (1 - t["hi"]),
-                            "text": f"{Nick(h)} have {t['sog']} shots on goal. Against {place(1 - h)}, with tonight’s score, they’d usually have about {t['sog_x']:.0f} by now."})
+                out.append({"tag": "Busy", "key": f"team:{h}", "score": 90 + 10 * (1 - t["hi"]),
+                            "text": f"{Nick(h)} {V('have', 'had')} {t['sog']} shots on goal. Against {place(1 - h)}, {V('with tonight’s score, they’d usually have about', 'with the score as it went, they’d usually have had about')} {t['sog_x']:.0f}{V(' by now', '')}."})
     for f in notes.get("faceoffs") or []:
         if f["n"] < 6:
             continue
         usual = f"{f['xw']:.1f}".rstrip("0").rstrip(".")
         if f["lo"] < 0.08 and f["xw"] - f["won"] >= 2.5:
             out.append({"tag": "Faceoffs", "score": 88 + 10 * (1 - f["lo"]), "id": f["id"],
-                        "text": f"{full(f['id'])} has won {f['won']} of {f['n']} draws. Against these opponents, on these dots, he’d usually win about {usual}."})
+                        "key": f"fo:{f['id']}", "text": f"{full(f['id'])} {V('has won', 'won')} {f['won']} of {f['n']} draws. Against these opponents, on these dots, he’d usually {V('win', 'have won')} about {usual}."})
         elif f["hi"] < 0.08 and f["won"] - f["xw"] >= 2.5:
             out.append({"tag": "Faceoffs", "score": 86 + 10 * (1 - f["hi"]), "id": f["id"],
-                        "text": f"{full(f['id'])} has won {f['won']} of {f['n']} draws. Against these opponents, on these dots, he’d usually win about {usual}."})
+                        "key": f"fo:{f['id']}", "text": f"{full(f['id'])} {V('has won', 'won')} {f['won']} of {f['n']} draws. Against these opponents, on these dots, he’d usually {V('win', 'have won')} about {usual}."})
     for s in notes.get("shooters") or []:
         if s["sog"] == 0 and s["x"] >= 2.2 and s["lo"] < 0.11:
             out.append({"tag": "Quiet", "score": 80 + 10 * (1 - s["lo"]), "id": s["id"],
-                        "text": f"{full(s['id'])} hasn’t had a shot on goal yet. With the ice time he’s had, he’d usually have about {s['x']:.1f}."})
+                        "key": f"sh:{s['id']}", "text": f"{full(s['id'])} {V('hasn’t had a shot on goal yet. With the ice time he’s had, he’d usually have about', 'didn’t get a shot on goal. With the ice time he had, he’d usually have had about')} {s['x']:.1f}."})
         elif s["sog"] >= 4 and s["hi"] < 0.02:
             out.append({"tag": "Shooting", "score": 82 + 10 * (1 - s["hi"]), "id": s["id"],
-                        "text": f"{full(s['id'])} has {s['sog']} shots on goal, where he’d usually have about {s['x']:.1f} by now."})
+                        "key": f"sh:{s['id']}", "text": f"{full(s['id'])} {V('has', 'had')} {s['sog']} shots on goal, where he’d usually have {V('', 'had ')}about {s['x']:.1f}{V(' by now', '')}."})
     for g in notes.get("goalies") or []:
         if g["gsax"] >= 1.5 or g["gsax"] <= -1.5:
             saves = g["sa"] - g["ga"]
             verdict = "better" if g["gsax"] > 0 else "worse"
             out.append({"tag": "In net", "score": 80 + 4 * abs(g["gsax"]), "id": g["id"],
-                        "text": f"{full(g['id'])} has stopped {saves} of {g['sa']}, about {abs(g['gsax']):.1f} goals {verdict} than an average goalie would have done with the chances he’s faced."})
+                        "key": f"gk:{g['id']}", "text": f"{full(g['id'])} {V('has stopped', 'stopped')} {saves} of {g['sa']}, about {abs(g['gsax']):.1f} goals {verdict} than an average goalie would have done with the chances {V('he’s faced', 'he faced')}."})
     lines_ = notes.get("lines") or {}
     thru = lines_.get("thru", 0)
     np_ = lines_.get("periods", 0)
@@ -369,38 +375,38 @@ def items(notes: dict, sec: int, names: dict[int, str], short: dict[int, str], t
                 continue
             group = "pair" if g["kind"] == "D" else "line"
             if g["gp"] == 0 and not g.get("near"):
-                out.append({"tag": "New " + group, "score": 87, "text": f"New {group} for {place(h)}: {ln(g['ids'])} have played {_clock(g['sec'])} together at 5-on-5 {when}, a first this season."})
+                out.append({"tag": "New " + group, "key": f"grp:{'-'.join(map(str, sorted(g['ids'])))}", "score": 87, "text": f"New {group} for {place(h)}: {ln(g['ids'])} {V('have played', 'played')} {_clock(g['sec'])} together at 5-on-5 {when}, a first this season."})
             elif g.get("near") and g.get("in"):
                 if g.get("_told"):
                     continue
                 other = next((o for o in t["groups"] if o is not g and o.get("near") and o.get("in") == g.get("out") and o.get("out") == g.get("in")), None)
                 if other:
                     other["_told"] = True
-                    out.append({"tag": "Line change", "score": 85, "text": f"{Nick(h)} have swapped {ln(g['in'])} and {ln(g['out'])} between their usual "
+                    out.append({"tag": "Line change", "key": f"swap:{h}:{g['near']}", "score": 85, "text": f"{Nick(h)} {V('have swapped', 'swapped')} {ln(g['in'])} and {ln(g['out'])} between their usual "
                                 f"{LABEL_WORDS[other['near']]} and {LABEL_WORDS[g['near']]} ({_clock(other['sec'])} and {_clock(g['sec'])} together at 5-on-5 {when})."})
                     continue
-                old = ln(g["out"]) if g.get("out") else ""
-                out.append({"tag": "Line change", "score": 84, "text": f"{Nick(h)} have moved {ln(g['in'])} onto their usual {LABEL_WORDS[g['near']]}"
+                old = ln(g["out"]) if g.get("out") and all(p in short for p in g["out"]) else ""  # never a bare player id
+                out.append({"tag": "Line change", "key": f"move:{h}:{g['near']}", "score": 84, "text": f"{Nick(h)} {V('have moved', 'moved')} {ln(g['in'])} onto their usual {LABEL_WORDS[g['near']]}"
                             + (f" in place of {old}" if old else "") + f": {_clock(g['sec'])} together at 5-on-5 {when}"
                             + (", a first this season." if g["gp"] == 0 else f", together in {g['gp']} of their {g['team_gp']} games before tonight." if g['gp'] <= 3 else ".")})
             elif not g.get("usual") and g["gp"] <= 3 and g["team_gp"] >= 10:
-                out.append({"tag": "Rare " + group, "score": 80, "text": f"{ln(g['ids'])} have played {_clock(g['sec'])} together at 5-on-5 {when}. They’ve been a {group} in only {g['gp']} of {place(h)}'s {g['team_gp']} games before tonight."})
+                out.append({"tag": "Rare " + group, "key": f"grp:{'-'.join(map(str, sorted(g['ids'])))}", "score": 80, "text": f"{ln(g['ids'])} {V('have played', 'played')} {_clock(g['sec'])} together at 5-on-5 {when}. They’ve been a {group} in only {g['gp']} of {place(h)}’s {g['team_gp']} games before tonight."})
             n = g["oz"] + g["dz"]
             if g.get("oz_usual") is not None and n >= 6:
                 usual = round(100 * g["oz_usual"])
                 if g.get("oz_lo", 1) < 0.03 and g["dz"] >= 5:
                     out.append({"tag": "Zone starts", "score": 78 + 10 * (1 - g["oz_lo"]),
-                                "text": f"{ln(g['ids'])} have been on for {g['dz']} defensive-zone faceoffs and {g['oz']} in the offensive zone {when}. Usually {usual}% of theirs are in the offensive zone."})
+                                "key": f"zone:{'-'.join(map(str, sorted(g['ids'])))}", "text": f"{ln(g['ids'])} {V('have been', 'were')} on for {g['dz']} defensive-zone faceoffs and {g['oz']} in the offensive zone {when}. Usually {usual}% of theirs are in the offensive zone."})
                 elif g.get("oz_hi", 1) < 0.03 and g["oz"] >= 5:
                     out.append({"tag": "Zone starts", "score": 78 + 10 * (1 - g["oz_hi"]),
-                                "text": f"{ln(g['ids'])} have been on for {g['oz']} offensive-zone faceoffs and {g['dz']} in the defensive zone {when}. Usually {usual}% of theirs are in the offensive zone."})
+                                "key": f"zone:{'-'.join(map(str, sorted(g['ids'])))}", "text": f"{ln(g['ids'])} {V('have been', 'were')} on for {g['oz']} offensive-zone faceoffs and {g['dz']} in the defensive zone {when}. Usually {usual}% of theirs are in the offensive zone."})
             if g.get("pace") and g.get("usual"):
                 if g["pace"] >= 1.6 and g["sec"] >= 480:
-                    out.append({"tag": "Ice time", "score": 76, "text": f"{Nick(h)}’ {LABEL_WORDS[g['usual']]} ({ln(g['ids'])}) has played {_clock(g['sec'])} at 5-on-5 {when}, well above its usual pace."})
+                    out.append({"tag": "Ice time", "key": f"toi:{h}:{g['usual']}", "score": 76, "text": f"{NickS(h)} {LABEL_WORDS[g['usual']]} ({ln(g['ids'])}) {V('has played', 'played')} {_clock(g['sec'])} at 5-on-5 {when}, well above its usual pace."})
                 elif g["pace"] <= 0.5:
-                    out.append({"tag": "Ice time", "score": 75, "text": f"{Nick(h)}’ {LABEL_WORDS[g['usual']]} ({ln(g['ids'])}) has played only {_clock(g['sec'])} at 5-on-5 {when}, about half its usual pace or less."})
+                    out.append({"tag": "Ice time", "key": f"toi:{h}:{g['usual']}", "score": 75, "text": f"{NickS(h)} {LABEL_WORDS[g['usual']]} ({ln(g['ids'])}) {V('has played', 'played')} only {_clock(g['sec'])} at 5-on-5 {when}, about half its usual pace or less."})
         for a in t["apart"]:
-            out.append({"tag": "Split up", "score": 83, "text": f"{Nick(h)}’ usual {LABEL_WORDS[a['label']]} ({ln(a['ids'])}) have all played, but only {_clock(a['sec'])} together at 5-on-5 {when}."})
+            out.append({"tag": "Split up", "key": f"apart:{h}:{a['label']}", "score": 83, "text": f"{NickS(h)} usual {LABEL_WORDS[a['label']]} ({ln(a['ids'])}) {V('have all played', 'all played')}, but only {_clock(a['sec'])} together at 5-on-5 {when}."})
     out.sort(key=lambda x: -x["score"])
     return out
 

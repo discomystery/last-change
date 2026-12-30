@@ -126,15 +126,81 @@ def _rows(part: dict, groups: list[dict], short: dict) -> tuple[list[dict], list
     return players, gks
 
 
-def game(pbp: dict, model: dict, ref: dict | None = None, shift_rows: list[dict] | None = None, thru: int = 0) -> dict:
-    gid = pbp["id"]
-    events, _ = games.pbp_events(pbp, [], live=True)
-    xg = {}
+def rate_shots(events: list[dict], model: dict) -> dict:
+    """{event id: chance} for every shot, from the live chance model."""
     feats = shot_features.rows(events, {})
     if feats:
         df = xg_model.with_derived(pl.DataFrame(feats, infer_schema_length=None))
         if df.height:
-            xg = dict(zip(df["event_id"].to_list(), xg_model.predict(model, df).tolist()))
+            return dict(zip(df["event_id"].to_list(), xg_model.predict(model, df).tolist()))
+    return {}
+
+
+def roster_of(pbp: dict) -> list[dict]:
+    return [{"player_id": r["playerId"], "number": r.get("sweaterNumber"),
+             **dict(zip(("first", "last"), names.spell(r["playerId"], r["firstName"], r["lastName"])))} for r in pbp.get("rosterSpots", [])]
+
+
+def standout(pbp: dict, events: list[dict], xg: dict, reached: int, ref: dict, shift_rows: list[dict] | None, thru: int,
+             final: bool, past: bool = False) -> tuple[dict, list[dict], list[dict]]:
+    """The "What stands out" notes (live/flags.py) for the plays in `events`, with the shifts through period `thru`, and
+    the flow file's player and goalie rows from those shifts. `final`: the shifts cover the whole game; `past`: tell the
+    sentences after the fact."""
+    from pipeline.export import wording
+    from pipeline.live import flags
+    away, home = pbp["awayTeam"], pbp["homeTeam"]
+    roster = roster_of(pbp)
+    short = wording.short_names(roster, key=None)
+    full = {r["player_id"]: f"{r['first']} {r['last']}" for r in roster}
+    players, gks = [], []
+    part = _shift_part(pbp, shift_rows, thru, xg, events) if shift_rows and thru else None
+    if part:
+        part["final"] = final
+    skaters = {r["playerId"]: int(r["teamId"] == home["id"]) for r in pbp.get("rosterSpots", []) if r.get("positionCode") != "G"}
+    notes = flags.notes(events, xg, reached, ref, (away.get("abbrev"), home.get("abbrev")), skaters, part)
+    if part:
+        players, gks = _rows(part, (notes.get("lines") or {}).get("teams") or [], short)
+        notes["toi"] = {str(k): v for k, v in part["toi"].items()}
+        notes["thru"] = part["thru"]
+    teamw = tuple({"abbr": t.get("abbrev"), **{k: (ref.get("teams", {}).get(t.get("abbrev")) or {}).get(k) for k in ("nick", "place")}} for t in (away, home))
+    # Players named from a usual line who didn't dress tonight: their last names from the clubs' rosters.
+    listed = {int(pid): v[2] for t in (away, home) for pid, v in (((ref.get("lines") or {}).get(t.get("abbrev")) or {}).get("roster") or {}).items()}
+    notes["items"] = flags.items(notes, reached, full, {**listed, **short}, teamw, past=past)
+    return notes, players, gks
+
+
+PERIOD_WORDS = {1: "After the first period", 2: "After the second period", 3: "After regulation"}
+
+
+def snapshots(pbp: dict, model: dict, ref: dict, shift_rows: list[dict]) -> dict | None:
+    """What the live page's "What stands out" said at each intermission and at the end, for a final game, so the
+    post-game page can keep it (KJ, 2026-12-30: export/standout.py freezes it). One entry per finished period before
+    the last (the intermission notes, told as the live page told them) and `final` (the whole game, told after the
+    fact, with the pace lanes). None when the shifts don't cover the game yet."""
+    from pipeline.live import shifts as S
+    if pbp.get("gameState") not in ("FINAL", "OFF"):
+        return None
+    events, _ = games.pbp_events(pbp, [], live=True)
+    xg = rate_shots(events, model)
+    last = S.finished_period(pbp)
+    thru = S.covered(shift_rows, pbp, events, last) if shift_rows else 0
+    if thru < last:
+        return None
+    breaks = []
+    for p in range(1, min(last, 4)):
+        ev = [e for e in events if e["period"] <= p]
+        end = S.period_end(pbp, p, events)
+        notes, _, _ = standout(pbp, ev, xg, end, ref, shift_rows, p, False)
+        breaks.append({"period": p, "label": PERIOD_WORDS[p], "at": end, "items": notes.get("items", [])})
+    reached = max([now_sec(pbp)] + [int(e["sec"]) for e in events])
+    notes, _, _ = standout(pbp, events, xg, reached, ref, shift_rows, thru, True, past=True)
+    return {"game_id": pbp["id"], "breaks": breaks, "final": {"at": reached, "items": notes.get("items", []), "pace": notes.get("pace", [])}}
+
+
+def game(pbp: dict, model: dict, ref: dict | None = None, shift_rows: list[dict] | None = None, thru: int = 0) -> dict:
+    gid = pbp["id"]
+    events, _ = games.pbp_events(pbp, [], live=True)
+    xg = rate_shots(events, model)
     clips = flow.clips(pbp)
     shots = []
     for e in events:
@@ -158,8 +224,7 @@ def game(pbp: dict, model: dict, ref: dict | None = None, shift_rows: list[dict]
     reached = max([now_sec(pbp)] + [int(e["sec"]) for e in events])
     length = max([int(e["sec"]) for e in events], default=0) if final else reached
     pp = flow.power_plays([(int(e["sec"]), e["situation_code"]) for e in events], length)
-    roster = [{"player_id": r["playerId"], "number": r.get("sweaterNumber"),
-               **dict(zip(("first", "last"), names.spell(r["playerId"], r["firstName"], r["lastName"])))} for r in pbp.get("rosterSpots", [])]
+    roster = roster_of(pbp)
     from pipeline.export import wording
     short = wording.short_names(roster, key=None)
     ids = {s[i] for s in shots for i in (6, 10, 11)} | {b[i] for b in blocks for i in (4, 5)} | {p[i] for p in pens for i in (2, 3, 7)}
@@ -171,19 +236,8 @@ def game(pbp: dict, model: dict, ref: dict | None = None, shift_rows: list[dict]
     players, gks, notes = [], [], {}
     full = {r["player_id"]: f"{r['first']} {r['last']}" for r in roster}
     if ref:
-        from pipeline.live import flags
-        part = _shift_part(pbp, shift_rows, thru, xg, events) if shift_rows and thru else None
-        if part:
-            part["final"] = final and thru >= ((pbp.get("periodDescriptor") or {}).get("number") or 0)
-        skaters = {r["playerId"]: int(r["teamId"] == home["id"]) for r in pbp.get("rosterSpots", []) if r.get("positionCode") != "G"}
-        notes = flags.notes(events, xg, reached, ref, (away.get("abbrev"), home.get("abbrev")), skaters, part)
-        if part:
-            short_all = wording.short_names(roster, key=None)
-            players, gks = _rows(part, (notes.get("lines") or {}).get("teams") or [], short_all)
-            notes["toi"] = {str(k): v for k, v in part["toi"].items()}
-            notes["thru"] = part["thru"]
-        teamw = tuple({"abbr": t.get("abbrev"), **{k: (ref.get("teams", {}).get(t.get("abbrev")) or {}).get(k) for k in ("nick", "place")}} for t in (away, home))
-        notes["items"] = flags.items(notes, reached, full, short, teamw)
+        whole = final and thru >= ((pbp.get("periodDescriptor") or {}).get("number") or 0)
+        notes, players, gks = standout(pbp, events, xg, reached, ref, shift_rows, thru, whole, past=final)
         ids |= {r["id"] for r in notes.get("faceoffs", [])} | {r["id"] for r in notes.get("goalies", [])} | {r["id"] for r in notes.get("shooters", [])}
         ids |= {p for t in (notes.get("lines") or {}).get("teams", []) for g in t["groups"] + t["apart"] for p in g["ids"]}
     return {

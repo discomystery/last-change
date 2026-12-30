@@ -65,6 +65,8 @@ def run(season: int) -> dict:
     line_compare.run(season)  # post-game "Line by line": each line and pair's 5-on-5 time, shots, chances, goals, points
     from pipeline.export import faceoff_game
     faceoff_game.run(season)  # post-game "Faceoffs": each taker's draws won against what an average player would win
+    from pipeline.export import standout
+    standout.run(season)  # post-game "What stood out": the live page's notes, frozen once the game is final
     from pipeline.export import stories
     stories.run_recaps(season)  # last: the plain-English story reads the recap, report cards and Swing
     from pipeline.export import track

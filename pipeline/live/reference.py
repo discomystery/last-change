@@ -224,7 +224,11 @@ def write_lineups(season: int = CURRENT_SEASON, ref: dict | None = None) -> dict
 
 def build(season: int = CURRENT_SEASON) -> dict:
     fo, skill = faceoffs(season)
-    return {"season": season, "minutes": minutes([season - 1, season]), "score": score_effects(season), "teams": teams(season),
+    g = _games(season)
+    # The last game day these numbers count: the post-game "What stood out" is only worked out for later games
+    # (export/standout.py), so it never uses numbers that already know the game.
+    thru = g["date"].max() if g.height else None
+    return {"season": season, "thru": thru, "minutes": minutes([season - 1, season]), "score": score_effects(season), "teams": teams(season),
             "players": players(season, skill), "faceoffs": fo, "lines": lines(season)}
 
 

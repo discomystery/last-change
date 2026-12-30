@@ -207,6 +207,8 @@ def quick(season: int = CURRENT_SEASON) -> dict:
     out["line_compare"] = line_compare.run(season)  # post-game "Line by line"
     from pipeline.export import faceoff_game
     out["faceoffs"] = faceoff_game.run(season)  # post-game "Faceoffs"
+    from pipeline.export import standout
+    out["standout"] = standout.run(season)  # post-game "What stood out", frozen from the live page's notes
     out["stories"] = stories.run_recaps(season)
     track.run(season)
     from pipeline.export import home
