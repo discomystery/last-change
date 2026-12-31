@@ -67,3 +67,22 @@ def test_files_only_change_when_their_content_does(tmp_path):
     assert not loop.write(path, {"a": 1, "live": {"made": "x"}, "made": "2"})
     assert json.loads(path.read_text())["made"] == "1"
     assert loop.write(path, {"a": 2, "live": {"made": "x"}, "made": "3"})
+
+
+def test_matchups_split_time_and_chances_by_opposing_line():
+    from pipeline.live.build import matchups
+    pos = {**{i: "C" for i in range(1, 13)}, **{i: "D" for i in range(13, 19)},
+           **{i: "C" for i in range(101, 113)}, **{i: "D" for i in range(113, 119)}}
+    def side(base):
+        return [{"kind": "F", "label": f"L{k + 1}", "ids": [base + 3 * k + 1, base + 3 * k + 2, base + 3 * k + 3]} for k in range(4)] + \
+               [{"kind": "D", "label": f"P{k + 1}", "ids": [base + 13 + 2 * k, base + 14 + 2 * k]} for k in range(3)]
+    groups = [{"h": 0, "groups": side(0)}, {"h": 1, "groups": side(100)}]
+    away, home = [1, 2, 3, 13, 14], [101, 102, 103, 113, 114]
+    stint = {"start": 0, "end": 60, "away_skaters": away, "home_skaters": home, "away_goalie": 50, "home_goalie": 150}
+    shot = {"type": "goal", "is_home": True, "situation_code": "1551", "away_on": away, "home_on": home, "xg": 0.3}
+    mu = matchups({"pos": pos, "stints": [stint], "ev": [shot], "thru": 1, "thru_sec": 1200}, groups)
+    a, h = mu["teams"]
+    l1 = next(r for r in h["rows"] if r["label"] == "L1")
+    assert l1["vs"] == [60, 0, 0, 0] and l1["cells"][0] == [0.3, 0.0, 1, 0]
+    p1 = next(r for r in a["rows"] if r["label"] == "P1")
+    assert p1["vs"][0] == 60 and p1["xga"] == 0.3 and p1["ga"] == 1

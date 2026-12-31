@@ -1,0 +1,136 @@
+---
+// Live page "Matchups" (KJ, 2026-12-31: "expected goals per matchup"): once a period's shifts are in, each club's lines
+// and pairs tonight against the other club's four forward lines at 5-on-5, as the post-game page's split strips, with the
+// time and the expected goals for and against written in every box. Data: the live file's `notes.matchups`
+// (pipeline/live/build.py `matchups`), read from GameFlow's `lc-live-file` event; drawn with innerHTML, so the styles are
+// global with an `lmu-` prefix.
+interface Props { away: string; home: string; nick: Record<string, string> }
+const { away, home, nick } = Astro.props;
+const poss = (n: string) => (n.endsWith('s') ? `${n}’` : `${n}’s`);
+---
+<div class="lmu" id="lmu" data-away={nick[away] ?? away} data-home={nick[home] ?? home}>
+  <p class="lmu-wait" id="lmu-wait">Matchups show up after the first period, once the NHL has posted who was on the ice.</p>
+  <div id="lmu-body" hidden>
+    <p class="lmu-take" id="lmu-take"></p>
+    <div class="pick lmu-pick">
+      <span>Show</span>
+      <select id="lmu-team" aria-label="Team"><option value="0">the {poss(nick[away] ?? away)}</option><option value="1">the {poss(nick[home] ?? home)}</option></select>
+      <span>lines with boxes</span>
+      <select id="lmu-size" aria-label="Box sizes"><option value="share">sized by ice time</option><option value="even">in even columns</option></select>
+    </div>
+    <div class="card stripcard lmu-card" id="lmu-card">
+      <p class="lmu-key" id="lmu-key"></p>
+      <h4 class="mini-h" id="lmu-hf"></h4>
+      <ul class="strips" id="lmu-f"></ul>
+      <h4 class="mini-h" id="lmu-hd"></h4>
+      <ul class="strips" id="lmu-d"></ul>
+      <p class="note" id="lmu-note"></p>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  .lmu-wait { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0; }
+  .lmu-take { font: 400 17px/1.5 var(--body); color: var(--ink-2); margin: 0 0 6px; max-width: 70ch; }
+  .lmu-pick { margin-top: 14px; }
+  .lmu-key { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; font: 400 14px var(--ui); color: var(--ink-2); padding-bottom: 12px; border-bottom: 1px solid var(--rule); margin: 0; }
+  .lmu-key .mini-h { width: 100%; margin: 0; }
+  .lmu-key b, .lmu-card .lab b { color: var(--team); margin-right: 5px; }
+  .lmu-card h4.mini-h { margin: 18px 0 10px; }
+  .lmu-card .strips li { grid-template-columns: minmax(150px, 250px) 1fr 128px; }
+  .lmu-card .strip { height: 46px; }
+  .lmu-card .strip > span { min-width: 68px; font: 600 13.5px/1.15 var(--ui); font-variant-numeric: tabular-nums; }
+  .lmu-card .strip > span.none { color: var(--ink-3); font-weight: 500; }
+  .lmu-card .how { font: 400 13px/1.35 var(--ui); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .lmu-card .how strong { color: var(--ink); font-weight: 600; }
+  .lmu-card .how > span { display: block; }
+  .lmu-card { --even: 0; transition: --even 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
+  .lmu-card.even { --even: 1; }
+  @media (max-width: 640px) {
+    .lmu-card .strips li { grid-template-columns: 1fr; gap: 4px; }
+    .lmu-card .how { display: flex; gap: 12px; }
+  }
+</style>
+
+<script>
+  type Row = { label: string; ids: number[]; sec: number; mixed: number; vs: number[]; xgf: number; xga: number; gf: number; ga: number; cells: number[][] };
+  type Side = { h: number; rows: Row[]; expected: number[] };
+  const root = document.getElementById('lmu');
+  if (root) {
+    const $ = (id: string) => document.getElementById(id) as HTMLElement;
+    const NICK: Record<number, string> = { 0: root.dataset.away!, 1: root.dataset.home! };
+    const SIDE: Record<number, string> = { 0: 't-away', 1: 't-home' };
+    const ORD = ['first', 'second', 'third', 'fourth'];
+    const PERIOD = ['', 'the first period', 'the second period', 'regulation'];
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+    const goals = (n: number) => (n === 1 ? 'one goal' : `${n} goals`);
+    const P = (n: number) => (NICK[n].endsWith('s') ? `${NICK[n]}’` : `${NICK[n]}’s`);
+    const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+    const team = $('lmu-team') as unknown as HTMLSelectElement, size = $('lmu-size') as unknown as HTMLSelectElement;
+    let mu: { thru: number; thru_sec: number; teams: Side[] } | null = null;
+    let names: Record<string, string> = {};
+    let final = false;
+    const nm = (r: Row) => r.ids.map((p) => names[String(p)] ?? String(p));
+    const upTo = () => (final && mu && mu.thru >= 3 ? 'over the game' : mu ? `through ${PERIOD[Math.min(mu.thru, 3)] || 'overtime'}` : '');
+
+    // One line for the chart: the forward-line matchup with the biggest gap in chances so far (2+ minutes, 0.3+ apart).
+    const takeaway = () => {
+      if (!mu) return '';
+      let best: { r: Row; j: number; f: number; a: number; v: number } | null = null;
+      for (const r of mu.teams[1].rows.filter((x) => x.label[0] === 'L'))
+        r.cells.forEach(([f, a], j) => { if (r.vs[j] >= 120 && Math.abs(f - a) >= 0.3 && (!best || Math.abs(f - a) > Math.abs(best.f - best.a))) best = { r, j, f, a, v: r.vs[j] }; });
+      if (!best) return `No line matchup has tilted the chances much ${upTo()}: none has a gap of 0.3 expected goals at 5-on-5.`;
+      const b = best as { r: Row; j: number; f: number; a: number; v: number };
+      const opp = mu.teams[0].rows.find((x) => x.label === `L${b.j + 1}`)!;
+      const w = b.f > b.a ? 1 : 0;
+      return `The most lopsided matchup ${upTo()}: the ${P(1)} ${ORD[Number(b.r.label[1]) - 1]} line (${andList(nm(b.r))}) against the ${P(0)} ${ORD[b.j]} line (${andList(nm(opp))}). In their ${clock(b.v)} together at 5-on-5 the ${NICK[w]} had ${Math.max(b.f, b.a).toFixed(2)} expected goals to ${Math.min(b.f, b.a).toFixed(2)}.`;
+    };
+
+    const render = () => {
+      if (!mu) return;
+      const h = Number(team.value), o = 1 - h;
+      const B = mu.teams[h], O = mu.teams[o];
+      const oppNames = (j: number) => { const r = O.rows.find((x) => x.label === `L${j + 1}`); return r ? nm(r) : []; };
+      $('lmu-take').textContent = takeaway();
+      const key = $('lmu-key');
+      key.className = `lmu-key ${SIDE[o]}`;
+      key.innerHTML = `<span class="mini-h">The ${esc(P(o))} forward lines tonight</span>` + [0, 1, 2, 3].map((j) => `<span><b>L${j + 1}</b>${esc(oppNames(j).join(' · '))}</span>`).join('');
+      $('lmu-hf').textContent = `${NICK[h]} forward lines against ${NICK[o]} forward lines`;
+      $('lmu-hd').textContent = `${NICK[h]} defense pairs against ${NICK[o]} forward lines`;
+      for (const [kind, el] of [['L', 'lmu-f'], ['P', 'lmu-d']] as const) {
+        $(el).innerHTML = B.rows.filter((r) => r.label[0] === kind).map((r) => {
+          const mine = nm(r).join(', ');
+          const boxes = r.vs.map((v, j) => {
+            const p = r.sec ? Math.round((100 * v) / r.sec) : null;
+            const cls = !v ? 'none' : p! >= 46 ? 'hot hotter' : p! >= 36 ? 'hot' : '';
+            const [f, a, gf, ga] = r.cells[j];
+            const tip = !v ? `${mine} (${r.label}) haven’t been out against the ${P(o)} ${ORD[j]} line at 5-on-5 yet.`
+              : `${mine} (${r.label}): ${clock(v)} at 5-on-5 against ${oppNames(j).join(', ')}, the ${P(o)} ${ORD[j]} line (${p}% of their time; about ${B.expected[j]}% with no line matching). Chances in that time: ${f.toFixed(2)} expected goals for, ${a.toFixed(2)} against.` +
+                (gf || ga ? ` The ${NICK[h]} scored ${goals(gf)}, the ${NICK[o]} ${goals(ga)}.` : '');
+            return `<span class="${cls}" style="--f:${Math.max(p ?? 0, 1)};--h:${p ?? 0}" data-tip="${esc(tip)}"><i>L${j + 1} · ${clock(v)}</i>${v ? `${f.toFixed(2)}–${a.toFixed(2)}` : '–'}</span>`;
+          }).join('');
+          const labTip = `${mine}. ${clock(r.sec)} at 5-on-5 against a set ${NICK[o]} line${r.mixed >= 20 ? `, plus ${clock(r.mixed)} against mixed lines` : ''}.`;
+          const g = r.gf || r.ga ? `<span>Goals <strong>${r.gf}–${r.ga}</strong></span>` : '';
+          return `<li class="${r.sec < 120 ? 'thin' : ''}"><span class="lab ${SIDE[h]}" tabindex="0" data-tip="${esc(labTip)}"><b>${r.label}</b>${esc(nm(r).join(' · '))}</span><span class="strip">${boxes}</span><span class="how"><span><strong>${clock(r.sec)}</strong> at 5-on-5</span><span>Chances <strong>${r.xgf.toFixed(2)}–${r.xga.toFixed(2)}</strong></span>${g}</span></li>`;
+        }).join('');
+      }
+      $('lmu-note').textContent = `Each strip is one group’s 5-on-5 time ${upTo()}, split across the ${P(o)} four forward lines (darker means more time). Each box gives the time against that line and the chances in it: expected goals for, then against. The figures beside each strip are the group’s time against those lines and its chances in all of it. Faded rows have under two minutes. Lines are tonight’s, numbered as in the Lineups section, from the NHL’s shift reports, which arrive after each period. Chances are rated by the live chance model, so they can differ a little from the post-game page.`;
+    };
+
+    const apply = (v: string) => $('lmu-card').classList.toggle('even', v === 'even');
+    try { const saved = localStorage.getItem('lc-mu-size'); if (saved) { size.value = saved; apply(saved); } } catch {}
+    size.addEventListener('change', () => { apply(size.value); try { localStorage.setItem('lc-mu-size', size.value); } catch {} });
+    team.addEventListener('change', render);
+    const draw = (f: any) => {
+      mu = f?.notes?.matchups ?? null;
+      names = f?.names ?? {};
+      final = ['FINAL', 'OFF'].includes(f?.live?.state);
+      $('lmu-wait').hidden = !!mu;
+      $('lmu-body').hidden = !mu;
+      render();
+    };
+    document.addEventListener('lc-live-file', (e: Event) => draw((e as CustomEvent).detail));
+    if ((window as any).lcLiveFile) draw((window as any).lcLiveFile);
+  }
+</script>

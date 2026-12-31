@@ -12,6 +12,7 @@ import SectionNav from '../../components/SectionNav.astro';
 import LiveStandout from '../../components/LiveStandout.astro';
 import LiveLineup from '../../components/LiveLineup.astro';
 import LiveFaceoffs from '../../components/LiveFaceoffs.astro';
+import LiveMatchups from '../../components/LiveMatchups.astro';
 import '../../styles/blocks.css';
 import { matchupPaint } from '../../lib/teams';
 import { LIVE_FEED, liveWindow } from '../../lib/live';
@@ -32,7 +33,7 @@ const colourCss = `:root{--away:${colours.away};--home:${colours.home}}.t-away{-
 const dateStr = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date(g.start));
 const hasPreview = previewIndex.some((p) => p.id === g.id);
 const nick = Object.fromEntries([away, home].map((a) => [a, T[a]?.nick ?? a]));
-const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow'], ['lineups', 'Lineups'], ['faceoffs', 'Faceoffs']];
+const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow'], ['lineups', 'Lineups'], ['matchups', 'Matchups'], ['faceoffs', 'Faceoffs']];
 ---
 <Base section="games" title={`${away} at ${home}, live`} description={`${T[away]?.name ?? away} at ${T[home]?.name ?? home}: every shot and chance as the game goes.`}>
   <style is:inline set:html={colourCss}></style>
@@ -60,6 +61,10 @@ const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow
 
   <Section id="lineups" title="Lineups" placeholder={false} takeaway="Each club’s lines and pairs by sweater number, so you can tell which line just came over the boards, with how each usually does. Tap the numbers you see on the ice to find out how often that group plays together. After each period, the NHL’s shift reports show what has been new tonight.">
     <LiveLineup id={g.id} away={away} home={home} nick={nick} />
+  </Section>
+
+  <Section id="matchups" title="Matchups" placeholder={false} takeaway="Which lines have been out against which at 5-on-5, and the chances in each matchup in expected goals. It fills in after each period, once the NHL has posted the shifts.">
+    <LiveMatchups away={away} home={home} nick={nick} />
   </Section>
 
   <Section id="faceoffs" title="Faceoffs" placeholder={false} takeaway="Tonight’s draws against what the faceoff model expected, and a calculator for any matchup on any dot.">

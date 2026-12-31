@@ -97,7 +97,82 @@ def _shift_part(pbp: dict, rows: list[dict], thru: int, xg: dict, live_events: l
         else:
             dressed[h].add(x.player_id)
     return {"toi": S.ice_time([x for x in sh if not x.goalie]), "thru_sec": thru_sec, "thru": thru, "units": S.units(stints, ev, pos),
-            "dressed": dressed, "spans": spans, "side": side, "goalie": goalie, "pos": pos}
+            "stints": stints, "ev": ev, "dressed": dressed, "spans": spans, "side": side, "goalie": goalie, "pos": pos}
+
+
+LINES = ["L1", "L2", "L3", "L4"]
+GROUPS = LINES + ["P1", "P2", "P3"]
+UNBLOCKED_SHOTS = ("shot-on-goal", "missed-shot", "goal")
+
+
+def matchups(part: dict, groups: list[dict]) -> dict | None:
+    """Who has played against whom so far (KJ, 2026-12-31: "expected goals per matchup"): each club's labelled lines and
+    pairs tonight against the other club's four forward lines at 5-on-5 with both goalies in, through the last finished
+    period: seconds, and expected goals and goals for and against in that time. Same rows as the post-game matchups file
+    (export/matchups.py `periods["all"]`), with player ids in place of names. A group on the ice counts as one of tonight's
+    lines when two of its three forwards (or one of two defensemen) belong to it (`units.label_of`)."""
+    from collections import defaultdict
+    from pipeline.metrics.units import label_of
+    sets: dict[int, dict[str, set]] = {0: {}, 1: {}}
+    ids: dict[int, dict[str, list]] = {0: {}, 1: {}}
+    for t in groups:
+        for g in t["groups"]:
+            if "label" in g:
+                sets[t["h"]][g["label"]] = set(g["ids"])
+                ids[t["h"]][g["label"]] = g["ids"]
+    if not all(sum(1 for k in sets[h] if k[0] == "L") == 4 for h in (0, 1)):
+        return None
+    pos = part["pos"]
+
+    def side(h: int, skaters) -> tuple[str | None, str | None]:
+        f = [p for p in skaters if pos.get(p) in ("C", "L", "R")]
+        d = [p for p in skaters if pos.get(p) == "D"]
+        return (label_of(sets[h], f, "L") if len(f) == 3 else None, label_of(sets[h], d, "P") if len(d) == 2 else None)
+
+    sec: dict[tuple, float] = defaultdict(float)
+    xg: dict[tuple, float] = defaultdict(float)
+    for s in part["stints"]:
+        if not (len(s["home_skaters"]) == 5 and len(s["away_skaters"]) == 5 and s["home_goalie"] and s["away_goalie"]):
+            continue
+        gr = {0: side(0, s["away_skaters"]), 1: side(1, s["home_skaters"])}
+        d = s["end"] - s["start"]
+        for h in (0, 1):
+            opp = gr[1 - h][0] or "mixed"
+            for own in gr[h]:
+                if own:
+                    sec[(h, own, opp)] += d
+            if gr[1 - h][0]:
+                sec[(h, "*", gr[1 - h][0])] += d
+    for e in part["ev"]:
+        if e["type"] not in UNBLOCKED_SHOTS or e["is_home"] is None or (e["situation_code"] or "") != "1551":
+            continue
+        if not (len(e["home_on"]) == 5 and len(e["away_on"]) == 5):
+            continue
+        gr = {0: side(0, e["away_on"]), 1: side(1, e["home_on"])}
+        shooter = int(bool(e["is_home"]))
+        for h in (0, 1):
+            mine = shooter == h
+            opp = gr[1 - h][0]
+            for own in gr[h]:
+                if not own:
+                    continue
+                for o in (None, opp) if opp else (None,):
+                    xg[(h, own, o, "xgf" if mine else "xga")] += e.get("xg") or 0.0
+                    xg[(h, own, o, "gf" if mine else "ga")] += e["type"] == "goal"
+    teams = []
+    for h in (0, 1):
+        tot = sum(sec.get((h, "*", o), 0.0) for o in LINES)
+        rows = []
+        for own in GROUPS:
+            if own not in ids[h]:
+                continue
+            vs = [round(sec.get((h, own, o), 0.0)) for o in LINES]
+            x = lambda k, o=None: xg.get((h, own, o, k), 0.0)
+            rows.append({"label": own, "ids": ids[h][own], "sec": sum(vs), "mixed": round(sec.get((h, own, "mixed"), 0.0)), "vs": vs,
+                         "xgf": round(x("xgf"), 2), "xga": round(x("xga"), 2), "gf": int(x("gf")), "ga": int(x("ga")),
+                         "cells": [[round(x("xgf", o), 2), round(x("xga", o), 2), int(x("gf", o)), int(x("ga", o))] for o in LINES]})
+        teams.append({"h": h, "rows": rows, "expected": [round(100 * sec.get((h, "*", o), 0.0) / tot) if tot else 0 for o in LINES]})
+    return {"thru": part["thru"], "thru_sec": part["thru_sec"], "teams": teams}
 
 
 def _rows(part: dict, groups: list[dict], short: dict) -> tuple[list[dict], list[dict]]:
@@ -160,6 +235,9 @@ def standout(pbp: dict, events: list[dict], xg: dict, reached: int, ref: dict, s
     notes = flags.notes(events, xg, reached, ref, (away.get("abbrev"), home.get("abbrev")), skaters, part)
     if part:
         players, gks = _rows(part, (notes.get("lines") or {}).get("teams") or [], short)
+        mu = matchups(part, (notes.get("lines") or {}).get("teams") or [])
+        if mu:
+            notes["matchups"] = mu
         notes["toi"] = {str(k): v for k, v in part["toi"].items()}
         notes["thru"] = part["thru"]
     teamw = tuple({"abbr": t.get("abbrev"), **{k: (ref.get("teams", {}).get(t.get("abbrev")) or {}).get(k) for k in ("nick", "place")}} for t in (away, home))
