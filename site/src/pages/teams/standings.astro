@@ -209,7 +209,8 @@ const nick = Object.fromEntries(teams.map((t) => [t.abbr, t.name]));
 
   .st-h { font: 600 22px/1.15 var(--display); margin: 30px 0 12px; }
   #st-out > .st-card:first-child { margin-top: 20px; }
-  .st-card { padding: 8px 0 6px; margin-top: 12px; }
+  /* Clip the sticky cells' square backgrounds to the card's rounded corners. */
+  .st-card { padding: 8px 0 6px; margin-top: 12px; overflow: hidden; }
   .st-sub { margin: 8px 16px 2px; }
   .st-wrap { overflow-x: auto; overscroll-behavior-x: contain; }
   .stbl.stand { width: 100%; }
