@@ -1,0 +1,41 @@
+/* "Defensive matchups" (post-game GuardCard.astro and the live page's LiveGuard.astro): global gdc- styles, because the
+   live page draws the same markup with innerHTML. */
+  .gdc { margin-top: 18px; }
+  .gdc > .h { font: 600 20px/1.15 var(--display); margin: 0 0 4px; }
+  .gdc-sub { font: 400 14px/1.45 var(--ui); color: var(--ink-3); margin: 0 0 10px; }
+  .gdc-take { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0 0 12px; }
+  .gdc-head, .gdc-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr) 44px minmax(220px, 1.5fr); gap: 4px 16px; align-items: center; }
+  .gdc-head { padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+  .gdc-head .mini-h { margin: 0; }
+  .gdc-row .gdc-gl { display: none; }
+  .gdc-ends { display: flex; justify-content: space-between; font: italic 400 13px var(--body); color: var(--ink-3); }
+  .gdc-row { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .gdc-who { display: flex; flex-direction: column; }
+  .gdc-name { font: 600 15px var(--ui); color: var(--ink); }
+  .gdc-t { font: 400 13px var(--ui); color: var(--ink-3); }
+  .gdc-lane { position: relative; height: 14px; margin: 0 7px; }
+  .gdc-lane::before { content: ''; position: absolute; left: -7px; right: -7px; top: 5px; height: 4px; border-radius: 2px; background: var(--track); }
+  .gdc-avg { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: 0.5; border-radius: 1px; }
+  .gdc-hab { position: absolute; left: calc(var(--v) * 1%); top: -4px; bottom: -4px; width: 0; border-left: 2px dotted var(--ink-3); margin-left: -1px; }
+  .gdc-dot { position: absolute; top: 0; left: calc(var(--v) * 1%); width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--team); box-shadow: 0 0 0 2px var(--sheet); z-index: 1; }
+  .gdc-val { font: 700 16px var(--ui); color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .gdc-guards { font: 400 14px/1.45 var(--ui); color: var(--ink-2); }
+  .gdc-gl { display: block; font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); }
+  .gdc-g { white-space: nowrap; }
+  .gdc-g b { font-weight: 600; color: var(--ink); }
+  .gdc-g i { font-style: normal; color: var(--ink-3); }
+  .gdc-guards .sep { color: var(--ink-3); }
+  .gdc-key { display: flex; flex-wrap: wrap; gap: 4px 18px; font: 400 13px var(--ui); color: var(--ink-3); margin: 10px 0 0; --team: var(--ink-2); }
+  .gdc-bands { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; font: 400 14px var(--ui); color: var(--ink-2); margin: 12px 0 0; }
+  .gdc-bands .mini-h { margin: 0 4px 0 0; }
+  .gdc-b b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  @media (max-width: 719px) {
+    .gdc-head { grid-template-columns: 1fr; }
+    .gdc-head > :not(:first-child) { display: none; }
+    .gdc-row .gdc-gl { display: block; }
+    .gdc-bands .mini-h { width: 100%; }
+    .gdc-row { grid-template-columns: 1fr 44px; }
+    .gdc-who { grid-column: 1 / -1; flex-direction: row; gap: 8px; align-items: baseline; }
+    .gdc-lane { grid-column: 1; }
+    .gdc-guards { grid-column: 1 / -1; }
+  }

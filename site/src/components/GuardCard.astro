@@ -1,0 +1,28 @@
+---
+// Post-game "Defensive matchups" (KJ, 2027-01-02; first called "Who guarded whom"): the home team's defense allocation. A card in
+// Game flow after Line by line, read from guard/{id}.json (pipeline/export/guarding.py) at build time and drawn by
+// lib/guardCard.ts, which the live page's LiveGuard.astro shares. Home team only: the home coach picks the matchups.
+// The styles are global (gdc- prefix) because the live page draws the same markup with innerHTML.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+import '../styles/guard.css';
+import { guardHtml, type GuardData } from '../lib/guardCard';
+import { playerHref } from '../lib/playerLinks';
+
+interface Props { id: number; home: string; nick: Record<string, string>; side: (a: string) => 'away' | 'home' }
+const { id, home, nick, side } = Astro.props;
+const path = resolve(process.cwd(), 'public/data/guard', `${id}.json`);
+const g: (GuardData & { away: string; home: string }) | null = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+const html = g && g.threats.length ? guardHtml(g, nick[g.home] ?? g.home, nick[g.away] ?? g.away, playerHref) : '';
+---
+{html && g && (
+  <div class={`card gdc t-${side(home)}`} id="gdc">
+    <h3 class="h">Defensive matchups</h3>
+    <Fragment set:html={html} />
+    <Gloss label="How it's counted">
+      <p class="note">Each skater's 5-on-5 minutes count for more the better he has kept chances down and the more his coach trusts him on the penalty kill, both from games before this one. Each number is the {nick[g.home] ?? g.home}’ defense while that player was on, against their whole game: 100 is plain rotation. Primary matchup is the forward and defenseman out against him most, as a share of his 5-on-5 time. Home team only: the home coach has the last change.</p>
+    </Gloss>
+  </div>
+)}
+

@@ -1,0 +1,44 @@
+---
+// Live page "Defensive matchups" (KJ, 2027-01-02): the post-game "Who guarded whom" card as it stands through the last
+// finished period, once the NHL has posted the shifts. Data: the live file's `notes.guard` (pipeline/live/build.py
+// `guard`), read from GameFlow's `lc-live-file` event and drawn by lib/guardCard.ts (the post-game card's markup and its
+// global gdc- styles in styles/guard.css).
+import Gloss from './Gloss.astro';
+import '../styles/guard.css';
+interface Props { away: string; home: string; nick: Record<string, string>; side: 'away' | 'home' }
+const { away, home, nick, side } = Astro.props;
+const hn = nick[home] ?? home;
+const an = nick[away] ?? away;
+---
+<div class="lgd" id="lgd" data-away={an} data-home={hn}>
+  <p class="lgd-wait" id="lgd-wait">This fills in after the first period, once the NHL has posted who was on the ice.</p>
+  <div class={`card gdc t-${side}`} id="lgd-body" hidden>
+    <div id="lgd-card"></div>
+    <Gloss label="How it's counted">
+      <p class="note">Each skater's 5-on-5 minutes count for more the better he has kept chances down and the more his coach trusts him on the penalty kill, both from games before tonight. Each number is the {hn}’ defense while that player was on, against their whole game so far: 100 is plain rotation. Primary matchup is the forward and defenseman out against him most, as a share of his 5-on-5 time. Home team only, through the last finished period.</p>
+    </Gloss>
+  </div>
+</div>
+
+<style is:global>
+  .lgd-wait { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0; }
+  .lgd .gdc { margin-top: 0; }
+</style>
+
+<script>
+  import { guardHtml } from '../lib/guardCard';
+  const root = document.getElementById('lgd');
+  if (root) {
+    const draw = (f: any) => {
+      const g = f?.notes?.guard;
+      if (!g || !g.threats?.length) return;
+      (document.getElementById('lgd-wait') as HTMLElement).hidden = true;
+      (document.getElementById('lgd-body') as HTMLElement).hidden = false;
+      const hn = root.dataset.home ?? '';
+      const an = root.dataset.away ?? '';
+      (document.getElementById('lgd-card') as HTMLElement).innerHTML = guardHtml(g, hn, an);
+    };
+    document.addEventListener('lc-live-file', (e: Event) => draw((e as CustomEvent).detail));
+    if ((window as any).lcLiveFile) draw((window as any).lcLiveFile);
+  }
+</script>
