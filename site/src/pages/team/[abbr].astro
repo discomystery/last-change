@@ -39,7 +39,7 @@ import UnitToi from '../../components/UnitToi.astro';
 import AreaShapes from '../../components/AreaShapes.astro';
 import ShotMap from '../../components/ShotMap.astro';
 import { clock as mmss, compared } from '../../lib/format';
-import { ROLE_WORD, roleTip as lineRoleTip, coreText } from '../../lib/lineRoles';
+import { ROLE_WORD, roleTip as lineRoleTip, starsTip, coreText } from '../../lib/lineRoles';
 import '../../styles/blocks.css';
 import { fpInfo, fpGroups, ordinal, goalieTraitInfo, rawWords, scoreTraits, elevenNote } from '../../lib/traits';
 import { adjKind } from '../../lib/adjust';
@@ -282,7 +282,7 @@ const coachSince = coach && (team as any).coach_since
 
   <Section id="lines" title="Lines" placeholder={false} takeaway={ln ? `Who plays together at 5-on-5, and how each group is doing.` : 'No games played yet.'} lead={!ln}>
     <Fragment slot="explain">
-      {ln && <p class="note">Lines and pairs are picked by 5-on-5 ice time together over the team’s last {linesData.window} games ({ln.games} so far this season), with each older game counting half as much as the one after it, so the latest combinations come first. They are numbered by their players’ 5-on-5 and power-play ice time, so the first line is the one the coach leans on most. With so few games, each group’s results are pulled toward the average for its line number. Tags like Shutdown describe how the coach uses a group this season: how much of its time in home games, where he gets the last change, comes against the other team’s top two lines, and how many of its faceoff shifts start in the offensive or defensive zone. When a line’s third spot keeps changing, its core pair is the two forwards who have stayed together.</p>}
+      {ln && <p class="note">Lines and pairs are picked by 5-on-5 ice time together over the team’s last {linesData.window} games ({ln.games} so far this season), with each older game counting half as much as the one after it, so the latest combinations come first. They are numbered by their players’ 5-on-5 and power-play ice time, so the first line is the one the coach leans on most. With so few games, each group’s results are pulled toward the average for its line number. Tags like Shutdown describe how the coach uses a group this season: how much of its time in home games, where he gets the last change, comes against the other team’s top two lines, and how many of its faceoff shifts start in the offensive or defensive zone. “On the stars” marks the line and the pair that see the most of the other team’s top line at home. When a line’s third spot keeps changing, its core pair is the two forwards who have stayed together.</p>}
     </Fragment>
     {ln && (
       <>
@@ -300,13 +300,13 @@ const coachSince = coach && (team as any).coach_since
                 <li class="card unit" data-adj={u.faced ? 'competition' : undefined}>
                   <div class="unit-top">
                     <span class="unit-label">{u.label}</span>
-                    {(u.faced || (u as any).role?.tag) && <span class="ls-top">{(u as any).role?.tag && <span class="chip role" tabindex="0" data-tip={lineRoleTip(u.label, (u as any).role)}>{ROLE_WORD[(u as any).role.tag]}</span>}{u.faced && <span class="a-adj"><span class="chip phrase" tabindex="0" data-tip={lsTip(u)}>{u.label[0] === 'L' ? 'Line' : 'Pair'} score <b>{u.faced.score}</b></span></span>}</span>}
+                    {(u.faced || (u as any).role) && <span class="ls-top">{(u as any).role?.stars && <span class="chip phrase role" tabindex="0" data-tip={starsTip((u as any).role)}>★ On the stars</span>}{(u as any).role?.tag && <span class="chip phrase role" tabindex="0" data-tip={lineRoleTip(u.label, (u as any).role)}>{ROLE_WORD[(u as any).role.tag]}</span>}{u.faced && <span class="a-adj"><span class="chip phrase" tabindex="0" data-tip={lsTip(u)}>{u.label[0] === 'L' ? 'Line' : 'Pair'} score <b>{u.faced.score}</b></span></span>}</span>}
                     <UnitToi toi_sec={u.toi_sec} seconds={u.seconds} gp={u.gp} isNew={u.new} games={ln.games} pct={u.pct.sec_pg} peers={peer[u.label]} />
                   </div>
                   <UnitNames players={u.players} ids={(u as any).ids} clash={clash} />
                   {doubles(u) && <p class="unit-two">{doubles(u)}</p>}
                   {(u as any).core && (() => { const c = coreText((u as any).core, ln.games); return <p class="unit-two unit-core"><span class="term" tabindex="0" data-tip={c.tip}>Core pair</span>: {c.pair}<span class="core-rest"> (third spot keeps changing)</span></p>; })()}
-                  {(u.faced || (u as any).role?.tag) && <p class="ls-below">{(u as any).role?.tag && <span class="chip role" tabindex="0" data-tip={lineRoleTip(u.label, (u as any).role)}>{ROLE_WORD[(u as any).role.tag]}</span>}{u.faced && <span class="a-adj"><span class="chip phrase" tabindex="0" data-tip={lsTip(u)}>{u.label[0] === 'L' ? 'Line' : 'Pair'} score <b>{u.faced.score}</b></span></span>}</p>}
+                  {(u.faced || (u as any).role) && <p class="ls-below">{(u as any).role?.stars && <span class="chip phrase role" tabindex="0" data-tip={starsTip((u as any).role)}>★ On the stars</span>}{(u as any).role?.tag && <span class="chip phrase role" tabindex="0" data-tip={lineRoleTip(u.label, (u as any).role)}>{ROLE_WORD[(u as any).role.tag]}</span>}{u.faced && <span class="a-adj"><span class="chip phrase" tabindex="0" data-tip={lsTip(u)}>{u.label[0] === 'L' ? 'Line' : 'Pair'} score <b>{u.faced.score}</b></span></span>}</p>}
                   {u.faced && (
                   <dl class="stats a-adj">
                     <div><dt><span class="term" tabindex="0" data-tip="Expected goals for per 60 with this group on the ice, allowing for how good the defenders it faced were.">Creates</span></dt><dd>{u.faced.xgf60.toFixed(2)}</dd><Pips pct={u.faced.pct.xgf60} tip={`${compared(u.faced.pct.xgf60, 'creates more than', 'creates less than', peer[u.label])}, allowing for opponents.`} /></div>
@@ -688,6 +688,9 @@ const coachSince = coach && (team as any).coach_since
   /* By the card's own width, so two narrow cards side by side (tablets) move it under the names too. */
   .unit:has(.ls-top) { container-type: inline-size; }
   @container (max-width: 470px) { .ls-top { display: none; } .ls-below { display: flex; flex-wrap: wrap; } }
+  /* Three chips (On the stars, a role tag and the score) need more room before they fit beside the name. */
+  @container (max-width: 700px) { .ls-top:has(.role + .role) { display: none; } .ls-below:has(.role + .role) { display: flex; flex-wrap: wrap; } }
+  .ls-top :global(.a-adj), .ls-below :global(.a-adj) { display: inline-flex; }
   .unit dl.stats.a-raw { display: none; }
   :global(html[data-raw-competition]) .unit[data-adj='competition'] dl.stats.a-raw, :global(html[data-arena='raw']) .unit[data-adj='competition'] dl.stats.a-raw { display: grid; }
 </style>

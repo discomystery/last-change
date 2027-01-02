@@ -2,7 +2,7 @@
 // pipeline/metrics/units.py (`role`, `cores`). A coaching choice, never a grade.
 import { clock } from './format';
 
-export type LineRole = { tag: string | null; vs_top: number | null; rotation: number | null; road_top: number | null; road_rotation: number | null; seconds: number; oz: number | null; team_oz: number | null; starts: number };
+export type LineRole = { tag: string | null; vs_top: number | null; rotation: number | null; road_top: number | null; road_rotation: number | null; seconds: number; oz: number | null; team_oz: number | null; starts: number; stars?: boolean; vs_one?: number | null; one_rotation?: number | null };
 export type LineCore = { ids: number[]; names: string[]; seconds: number; trio_seconds: number; thirds: { id: number; name: string; seconds: number }[] };
 
 export const ROLE_WORD: Record<string, string> = {
@@ -13,26 +13,27 @@ export const ROLE_WORD: Record<string, string> = {
   sheltered: 'Sheltered',
 };
 
-const MEANS: Record<string, (g: string) => string> = {
-  shutdown: (g) => `The ${g} the coach sends out against the other team’s best, and in its own end.`,
-  best: (g) => `The coach sends this ${g} out against the other team’s top lines, without keeping it to its own end.`,
-  defensive: (g) => `This ${g} starts far more of its shifts in its own end than the team’s other ${g}s.`,
-  offensive: (g) => `This ${g} gets far more of the offensive-zone faceoffs than the team’s other ${g}s.`,
-  sheltered: (g) => `Easier minutes: this ${g} plays more against the other team’s depth lines and gets plenty of offensive-zone faceoffs.`,
+const MEANS: Record<string, string> = {
+  shutdown: 'Sent out to shut down the other team’s top lines.',
+  best: 'Sent out against the other team’s top lines.',
+  defensive: 'Starts far more shifts in its own end than the team’s other {g}s.',
+  offensive: 'Gets far more of the offensive-zone faceoffs than the team’s other {g}s.',
+  sheltered: 'Easier minutes: more of the other team’s depth lines, more offensive-zone faceoffs.',
 };
 
-/** The tooltip: what the tag means, then the two season figures behind it. */
+/** The tooltip, kept short (KJ, 2027-01-02): what the tag means and the one figure behind it. */
 export const roleTip = (label: string, r: LineRole): string => {
   const g = label[0] === 'L' ? 'line' : 'pair';
-  const parts = [MEANS[r.tag!]?.(g) ?? ''];
-  if (r.vs_top != null && r.rotation != null) {
-    const road = r.road_top != null && r.road_rotation != null ? ` On the road, where the other coach gets the last change, it’s ${r.road_top}% against ${r.road_rotation}%.` : '';
-    parts.push(`In home games this season, where the coach gets the last change, ${r.vs_top}% of its 5-on-5 time has come against the other team’s top two forward lines, where it would be about ${r.rotation}% with no line matching.${road}`);
-  }
-  if (r.oz != null && r.team_oz != null) parts.push(`Of the shifts it starts on a faceoff in either end, ${r.oz}% begin in the offensive zone (the team’s ${g}s: ${r.team_oz}%).`);
-  parts.push('How the coach uses it, not how good it is.');
-  return parts.join(' ');
+  const mean = (MEANS[r.tag!] ?? '').replace('{g}', g);
+  const top = r.vs_top != null && r.rotation != null ? `At home, ${r.vs_top}% of its 5-on-5 time is against top-two lines (${r.rotation}% with no line matching).` : '';
+  const zone = r.oz != null && r.team_oz != null ? `${r.oz}% of its faceoff starts are in the offensive zone (team: ${r.team_oz}%).` : '';
+  const figs = r.tag === 'defensive' || r.tag === 'offensive' ? [zone] : r.tag === 'best' ? [top] : [top, zone];
+  return [mean, ...figs].filter(Boolean).join(' ');
 };
+
+/** The "On the stars" marker: the line and the pair that see the most of the other team's top line at home. */
+export const starsTip = (r: LineRole): string =>
+  `Faces the other team’s top line most at home: ${r.vs_one}% of its 5-on-5 time (${r.one_rotation}% with no line matching).`;
 
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
