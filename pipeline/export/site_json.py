@@ -293,7 +293,7 @@ def export_lines(season: int) -> int:
         pc = lambda x: None if x is None else round(100 * x)
         n = r["oz"] + r["dz"]
         return {"tag": r["role"], "vs_top": pc(r["vs_top"]) if r["top"] is not None else None, "rotation": pc(r["rotation"]),
-                "home_top": pc(r["home_top"]), "home_rotation": pc(r["home_rotation"]), "seconds": round(r["sec"]),
+                "road_top": pc(r["road_top"]), "road_rotation": pc(r["road_rotation"]), "seconds": round(r["sec"]),
                 "oz": pc(r["oz"] / n) if r["zone"] is not None else None, "team_oz": pc(r["team_oz"]), "starts": n}
 
     def core_out(c: dict | None) -> dict | None:

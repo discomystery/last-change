@@ -2,7 +2,7 @@
 // pipeline/metrics/units.py (`role`, `cores`). A coaching choice, never a grade.
 import { clock } from './format';
 
-export type LineRole = { tag: string | null; vs_top: number | null; rotation: number | null; home_top: number | null; home_rotation: number | null; seconds: number; oz: number | null; team_oz: number | null; starts: number };
+export type LineRole = { tag: string | null; vs_top: number | null; rotation: number | null; road_top: number | null; road_rotation: number | null; seconds: number; oz: number | null; team_oz: number | null; starts: number };
 export type LineCore = { ids: number[]; names: string[]; seconds: number; trio_seconds: number; thirds: { id: number; name: string; seconds: number }[] };
 
 export const ROLE_WORD: Record<string, string> = {
@@ -26,8 +26,8 @@ export const roleTip = (label: string, r: LineRole): string => {
   const g = label[0] === 'L' ? 'line' : 'pair';
   const parts = [MEANS[r.tag!]?.(g) ?? ''];
   if (r.vs_top != null && r.rotation != null) {
-    const home = r.home_top != null && r.home_rotation != null ? ` At home, where the coach gets the last change, it’s ${r.home_top}% against ${r.home_rotation}%.` : '';
-    parts.push(`This season ${r.vs_top}% of its 5-on-5 time has come against the other team’s top two forward lines, where it would be about ${r.rotation}% with no line matching.${home}`);
+    const road = r.road_top != null && r.road_rotation != null ? ` On the road, where the other coach gets the last change, it’s ${r.road_top}% against ${r.road_rotation}%.` : '';
+    parts.push(`In home games this season, where the coach gets the last change, ${r.vs_top}% of its 5-on-5 time has come against the other team’s top two forward lines, where it would be about ${r.rotation}% with no line matching.${road}`);
   }
   if (r.oz != null && r.team_oz != null) parts.push(`Of the shifts it starts on a faceoff in either end, ${r.oz}% begin in the offensive zone (the team’s ${g}s: ${r.team_oz}%).`);
   parts.push('How the coach uses it, not how good it is.');

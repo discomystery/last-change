@@ -1064,7 +1064,7 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
 
     sec = defaultdict(float)  # (team, label, venue) -> seconds
     vs_top = defaultdict(float)  # (team, label, venue) -> seconds against the other club's L1 or L2
-    starts = defaultdict(lambda: [0, 0])  # (team, label) -> [attacking-zone, defensive-zone] shift starts
+    starts = defaultdict(lambda: [0, 0])  # (team, label, venue) -> [attacking-zone, defensive-zone] shift starts
     prev = {}
     st = pl.read_parquet(d / "stints.parquet").sort("game_id", "start")
     for s in st.iter_rows(named=True):
@@ -1101,7 +1101,8 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
             oz = oz_home if home else not oz_home
             for lab in (f, pair):
                 if lab:
-                    starts[(tid, lab)][0 if oz else 1] += 1
+                    for v in ("all", venue):
+                        starts[(tid, lab, v)][0 if oz else 1] += 1
     out = {}
     for tid, e in usual_units.items():
         rot = {}
@@ -1109,23 +1110,24 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
             for v in ("all", "home", "road"):
                 tot = sum(sec[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind)
                 rot[(kind, v)] = sum(vs_top[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind) / tot if tot else None
-            o = sum(starts[(tid, u["label"])][0] for u in e["units"] if u["label"][0] == kind)
-            z = sum(starts[(tid, u["label"])][1] for u in e["units"] if u["label"][0] == kind)
-            rot[(kind, "oz")] = o / (o + z) if o + z else None
+                o = sum(starts[(tid, u["label"], v)][0] for u in e["units"] if u["label"][0] == kind)
+                z = sum(starts[(tid, u["label"], v)][1] for u in e["units"] if u["label"][0] == kind)
+                rot[(kind, "oz", v)] = o / (o + z) if o + z else None
         out[tid] = {}
         for u in e["units"]:
             lab, kind = u["label"], u["label"][0]
-            row = {"oz": starts[(tid, lab)][0], "dz": starts[(tid, lab)][1], "team_oz": rot[(kind, "oz")]}
+            row = {"oz": starts[(tid, lab, "all")][0], "dz": starts[(tid, lab, "all")][1], "team_oz": rot[(kind, "oz", "all")]}
             for v in ("all", "home", "road"):
                 s_ = sec[(tid, lab, v)]
-                row[v] = {"sec": s_, "top": vs_top[(tid, lab, v)] / s_ if s_ else None, "rotation": rot[(kind, v)]}
+                row[v] = {"sec": s_, "top": vs_top[(tid, lab, v)] / s_ if s_ else None, "rotation": rot[(kind, v)],
+                          "oz": starts[(tid, lab, v)][0], "dz": starts[(tid, lab, v)][1], "team_oz": rot[(kind, "oz", v)]}
             out[tid][lab] = row
     return out
 
 
-ROLE_MIN_SEC = 3600  # an hour at 5-on-5 before a group's matchups say anything about its role
+ROLE_MIN_SEC = 1800  # half an hour at 5-on-5 at home before a group's matchups say anything about its role
 ROLE_MIN_STARTS = 40  # shifts begun at an end-zone faceoff before its zone lean does (split-half r 0.92 for lines at ~40)
-ROLE_TOP = 6  # points more time against the other club's top two lines than rotation gives (half-season r 0.62 / 0.81)
+ROLE_TOP = 6  # points more time against the other club's top two lines than rotation gives, at home
 ROLE_ZONE = 12  # points more (or fewer) attacking-zone starts than the club's other lines or pairs
 ROLE_EASY = -10  # points less time against top lines: facing depth
 ROLE_OWN_END = 8  # a top group facing top lines is a shutdown group once its zone starts lean this far to its own end
@@ -1133,8 +1135,8 @@ ROLE_OWN_END = 8  # a top group facing top lines is a shutdown group once its zo
 
 def role(label: str, top: float | None, zone: float | None) -> str | None:
     """One role tag for a line or pair from how it is used (KJ, 2027-01-02): `top` and `zone` in points against the
-    club's own rotation and zone mix, None when the sample is too small. Tested on 2026-27 to Jan 1: both halves of the
-    season agree (r 0.62 lines / 0.81 pairs for matchups, 0.92 / 0.79 for zone starts)."""
+    club's own rotation (home games) and zone mix (all games), None when the sample is too small. Tested on 2026-27 to
+    Jan 1: both halves of the season agree (r 0.67 lines / 0.70 pairs for home matchups, 0.92 / 0.79 for zone starts)."""
     if top is not None and top >= ROLE_TOP:
         # Top lines and pairs face the other club's best as a matter of course: they are a shutdown group only when
         # the coach also keeps sending them out in their own end. Depth groups matched up like that are shutdown
@@ -1158,13 +1160,16 @@ def roles(season: int, usual_units: dict[int, dict]) -> dict[int, dict[str, dict
     for tid, groups in use.items():
         out[tid] = {}
         for lab, r in groups.items():
-            a, n = r["all"], r["oz"] + r["dz"]
-            top = 100 * (a["top"] - a["rotation"]) if a["top"] is not None and a["rotation"] is not None and a["sec"] >= ROLE_MIN_SEC else None
+            a, h, n = r["all"], r["home"], r["oz"] + r["dz"]
+            # Matchups from home games only, where the coach has the last change (KJ, 2027-01-02): home-only shares
+            # repeat from one half of the season to the other as well as all games do (r 0.67 lines / 0.70 pairs),
+            # road shares hardly at all (0.16 / 0.41). Zone starts repeat either way, so they count every game.
+            top = 100 * (h["top"] - h["rotation"]) if h["top"] is not None and h["rotation"] is not None and h["sec"] >= ROLE_MIN_SEC else None
             oz = r["oz"] / n if n else None
             zone = 100 * (oz - r["team_oz"]) if n >= ROLE_MIN_STARTS and r["team_oz"] is not None else None
-            h = r["home"]
-            out[tid][lab] = {"role": role(lab, top, zone), "top": top, "zone": zone, "sec": a["sec"], "vs_top": a["top"], "rotation": a["rotation"],
-                             "home_top": h["top"] if h["sec"] >= ROLE_MIN_SEC / 2 else None, "home_rotation": h["rotation"],
+            rd = r["road"]
+            out[tid][lab] = {"role": role(lab, top, zone), "top": top, "zone": zone, "sec": h["sec"], "vs_top": h["top"], "rotation": h["rotation"],
+                             "road_top": rd["top"] if rd["sec"] >= ROLE_MIN_SEC else None, "road_rotation": rd["rotation"],
                              "oz": r["oz"], "dz": r["dz"], "team_oz": r["team_oz"]}
     return out
 
