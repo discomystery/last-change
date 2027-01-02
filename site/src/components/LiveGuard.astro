@@ -1,5 +1,5 @@
 ---
-// Live page "Who's guarding whom" (KJ, 2027-01-02): the post-game "Who guarded whom" card as it stands through the last
+// Live page "Defensive matchups" (KJ, 2027-01-02): the post-game "Who guarded whom" card as it stands through the last
 // finished period, once the NHL has posted the shifts. Data: the live file's `notes.guard` (pipeline/live/build.py
 // `guard`), read from GameFlow's `lc-live-file` event and drawn by lib/guardCard.ts (the post-game card's markup and its
 // global gdc- styles in styles/guard.css).
@@ -7,18 +7,15 @@ import Gloss from './Gloss.astro';
 import '../styles/guard.css';
 interface Props { away: string; home: string; nick: Record<string, string>; side: 'away' | 'home' }
 const { away, home, nick, side } = Astro.props;
-const poss = (n: string) => (n.endsWith('s') ? `${n}’` : `${n}’s`);
 const hn = nick[home] ?? home;
 const an = nick[away] ?? away;
 ---
 <div class="lgd" id="lgd" data-away={an} data-home={hn}>
   <p class="lgd-wait" id="lgd-wait">This fills in after the first period, once the NHL has posted who was on the ice.</p>
   <div class={`card gdc t-${side}`} id="lgd-body" hidden>
-    <p class="gdc-sub" id="lgd-sub">How the {hn} have spent their defense with the last change, against the {poss(an)} best-rated skaters.</p>
     <div id="lgd-card"></div>
-    <Gloss label="How the defense is counted">
-      <p class="note">Every skater spends defensive points for each minute he is on the ice at 5-on-5: about 1 for an average regular, close to 0 for a fill-in and about 3 for the best. Half of it comes from how well his teams have kept chances down with him on the ice, half from how much his coach trusts him on the penalty kill, both from games before tonight.</p>
-      <p class="note">Each number is what the {hn} spent a minute while that player was on, against what they spent a minute so far tonight: 100 is plain rotation. Only the home team’s choices are shown, because the home coach has the last change. A period or two is a small sample, so the dotted mark, the club’s usual at home, is the better comparison.</p>
+    <Gloss label="How it's counted">
+      <p class="note">Each skater's 5-on-5 minutes count for more the better he has kept chances down and the more his coach trusts him on the penalty kill, both from games before tonight. Each number is the {hn}’ defense while that player was on, against their whole game so far: 100 is plain rotation. Primary matchup is the forward and defenseman out against him most, as a share of his 5-on-5 time. Home team only, through the last finished period.</p>
     </Gloss>
   </div>
 </div>
@@ -32,7 +29,6 @@ const an = nick[away] ?? away;
   import { guardHtml } from '../lib/guardCard';
   const root = document.getElementById('lgd');
   if (root) {
-    const PER = ['', 'first period', 'second period', 'third period'];
     const draw = (f: any) => {
       const g = f?.notes?.guard;
       if (!g || !g.threats?.length) return;
@@ -40,9 +36,6 @@ const an = nick[away] ?? away;
       (document.getElementById('lgd-body') as HTMLElement).hidden = false;
       const hn = root.dataset.home ?? '';
       const an = root.dataset.away ?? '';
-      const thru = g.thru > 3 ? 'overtime' : `the ${PER[g.thru] ?? 'period'}`;
-      (document.getElementById('lgd-sub') as HTMLElement).textContent =
-        `How the ${hn} have spent their defense with the last change through ${thru}, against the ${an.endsWith('s') ? an + '’' : an + '’s'} best-rated skaters.`;
       (document.getElementById('lgd-card') as HTMLElement).innerHTML = guardHtml(g, hn, an);
     };
     document.addEventListener('lc-live-file', (e: Event) => draw((e as CustomEvent).detail));

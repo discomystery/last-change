@@ -34,7 +34,7 @@ const colourCss = `:root{--away:${colours.away};--home:${colours.home}}.t-away{-
 const dateStr = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date(g.start));
 const hasPreview = previewIndex.some((p) => p.id === g.id);
 const nick = Object.fromEntries([away, home].map((a) => [a, T[a]?.nick ?? a]));
-const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow'], ['lineups', 'Lineups'], ['matchups', 'Matchups'], ['guarding', 'Guarding'], ['faceoffs', 'Faceoffs']];
+const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow'], ['lineups', 'Lineups'], ['matchups', 'Matchups'], ['guarding', 'Defense'], ['faceoffs', 'Faceoffs']];
 ---
 <Base section="games" title={`${away} at ${home}, live`} description={`${T[away]?.name ?? away} at ${T[home]?.name ?? home}: every shot and chance as the game goes.`}>
   <style is:inline set:html={colourCss}></style>
@@ -68,7 +68,7 @@ const nav: [string, string][] = [['standout', 'Stands out'], ['flow', 'Game flow
     <LiveMatchups away={away} home={home} nick={nick} />
   </Section>
 
-  <Section id="guarding" title="Who’s guarding whom" placeholder={false} takeaway="How the home team has spent its best defenders against the visitors’ most dangerous skaters at 5-on-5. It fills in after each period.">
+  <Section id="guarding" title="Defensive matchups" placeholder={false} takeaway="Where the home team has sent its best defenders against the visitors’ top threats at 5-on-5. Updates after each period.">
     <LiveGuard away={away} home={home} nick={nick} side="home" />
   </Section>
 

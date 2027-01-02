@@ -1,12 +1,13 @@
-/* "Who guarded whom" (post-game GuardCard.astro and the live page's LiveGuard.astro): global gdc- styles, because the
+/* "Defensive matchups" (post-game GuardCard.astro and the live page's LiveGuard.astro): global gdc- styles, because the
    live page draws the same markup with innerHTML. */
   .gdc { margin-top: 18px; }
   .gdc > .h { font: 600 20px/1.15 var(--display); margin: 0 0 4px; }
   .gdc-sub { font: 400 14px/1.45 var(--ui); color: var(--ink-3); margin: 0 0 10px; }
-  .gdc-take { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0 0 12px; max-width: 70ch; }
-  .gdc-head, .gdc-row { display: grid; grid-template-columns: minmax(130px, 190px) minmax(140px, 240px) 44px 1fr; gap: 4px 16px; align-items: center; }
+  .gdc-take { font: 400 16px/1.5 var(--body); color: var(--ink-2); margin: 0 0 12px; }
+  .gdc-head, .gdc-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr) 44px minmax(220px, 1.5fr); gap: 4px 16px; align-items: center; }
   .gdc-head { padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
   .gdc-head .mini-h { margin: 0; }
+  .gdc-row .gdc-gl { display: none; }
   .gdc-ends { display: flex; justify-content: space-between; font: italic 400 13px var(--body); color: var(--ink-3); }
   .gdc-row { padding: 12px 0; border-bottom: 1px solid var(--rule); }
   .gdc-who { display: flex; flex-direction: column; }
@@ -26,11 +27,13 @@
   .gdc-guards .sep { color: var(--ink-3); }
   .gdc-key { display: flex; flex-wrap: wrap; gap: 4px 18px; font: 400 13px var(--ui); color: var(--ink-3); margin: 10px 0 0; --team: var(--ink-2); }
   .gdc-bands { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; font: 400 14px var(--ui); color: var(--ink-2); margin: 12px 0 0; }
-  .gdc-bands .mini-h { width: 100%; margin: 0 0 2px; }
+  .gdc-bands .mini-h { margin: 0 4px 0 0; }
   .gdc-b b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
   @media (max-width: 719px) {
     .gdc-head { grid-template-columns: 1fr; }
-    .gdc-head .gdc-ends, .gdc-head > span:last-child { display: none; }
+    .gdc-head > :not(:first-child) { display: none; }
+    .gdc-row .gdc-gl { display: block; }
+    .gdc-bands .mini-h { width: 100%; }
     .gdc-row { grid-template-columns: 1fr 44px; }
     .gdc-who { grid-column: 1 / -1; flex-direction: row; gap: 8px; align-items: baseline; }
     .gdc-lane { grid-column: 1; }
