@@ -200,6 +200,7 @@ def export_lines(season: int) -> int:
     usual = units.usual(season)
     from pipeline.metrics import rapm
     units.faced(season, usual, rapm.chained(season))
+    roles, cores = units.roles(season, usual), units.cores(season, usual)
     games = pl.read_parquet(d / "games.parquet")
     abbr = {**dict(zip(games["home_id"], games["home"])), **dict(zip(games["away_id"], games["away"]))}
     info = {g["game_id"]: g for g in games.iter_rows(named=True)}
@@ -285,6 +286,23 @@ def export_lines(season: int) -> int:
             text += f" {names.get(sev['player'], '?')} is the seventh defenseman, rotating in" + (f" mostly beside {mates}" if mates else "") + "."
         return {"player": None, "kind": "eleven", "change": "eleven", "now": n, "before": 0, "games": of, "text": text}
 
+    def role_out(r: dict | None) -> dict | None:
+        """A line's or pair's role tag and the season figures behind it, as whole percentages."""
+        if not r:
+            return None
+        pc = lambda x: None if x is None else round(100 * x)
+        n = r["oz"] + r["dz"]
+        return {"tag": r["role"], "vs_top": pc(r["vs_top"]) if r["top"] is not None else None, "rotation": pc(r["rotation"]),
+                "home_top": pc(r["home_top"]), "home_rotation": pc(r["home_rotation"]), "seconds": round(r["sec"]),
+                "oz": pc(r["oz"] / n) if r["zone"] is not None else None, "team_oz": pc(r["team_oz"]), "starts": n}
+
+    def core_out(c: dict | None) -> dict | None:
+        """The two forwards at the heart of a line whose third spot keeps changing."""
+        if not c:
+            return None
+        return {"ids": c["pair"], "names": [short.get(p, "?") for p in c["pair"]], "seconds": round(c["sec"]), "trio_seconds": round(c["trio_sec"]),
+                "thirds": [{"id": t["id"], "name": short.get(t["id"], "?"), "seconds": round(t["sec"])} for t in c["thirds"]]}
+
     every_name = sorted(set(names.values()), key=len, reverse=True)
 
     def named(text: str) -> list[str]:
@@ -334,7 +352,8 @@ def export_lines(season: int) -> int:
             "units": [{"label": u["label"], "players": fmt(u), "ids": seq(u), "minutes": u["minutes"], "seconds": round(u["sec"]), "toi": None if u["sec_pg"] is None else round(u["sec_pg"] / 60, 1), "toi_sec": None if u["sec_pg"] is None else round(u["sec_pg"]), "gp": u["gp"], "new": u["new"],
                        "xgf60": round(u["xgf60"], 2), "xga60": round(u["xga60"], 2), "share": round(u["share"], 1), "oz": None if u["oz"] is None else round(u["oz"]),
                        "pct": {k: u[f"{k}_pct"] for k in ("xgf60", "xga60", "share", "sec_pg", "oz")}, "in_last_game": u["unit"] in last_sets,
-                       "shared": u.get("shared"), "faced": faced_out(u.get("faced"))} for u in e["units"]],
+                       "shared": u.get("shared"), "faced": faced_out(u.get("faced")),
+                       "role": role_out(roles.get(tid, {}).get(u["label"])), "core": core_out(cores.get(tid, {}).get(u["label"]))} for u in e["units"]],
             "last": {"date": g["date"], "opponent": g["away"] if g["home"] == place else g["home"], "at_home": g["home"] == place,
                      "units": [{"label": u["label"], "players": fmt(u), "ids": [int(x) for x in u["unit"].split("-")], "minutes": round(u["sec"] / 60, 1), "seconds": round(u["sec"]),
                                 "usual": u["unit"] in usual_sets.values(), "shared": u.get("shared")} for u in e["last"]]},
