@@ -1037,3 +1037,180 @@ def shift_starts(season: int) -> pl.DataFrame:
     if not rows:
         return pl.DataFrame(schema=schema)
     return pl.DataFrame(rows, schema=schema, orient="row").group_by("game_id", "team_id", "player_id", "home").agg(pl.col("oz", "dz").sum())
+
+
+def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = None) -> dict[int, dict]:
+    """How each listed line and pair is used at 5-on-5 with both goalies in, over the whole season (role tags, KJ
+    2027-01-02): time against the opponents' top two forward lines (`top`, against what rotation would give: the team's
+    overall share of time against those lines), and shifts begun by coming on for a faceoff in either end (`oz`, `dz`;
+    the coach's choice, as in `shift_starts`). A forward line counts when two of its three are on (`label_of`), so a
+    trio put together lately carries the season of the pair at its heart; a pair counts only with both defensemen on.
+    `only` limits the games (used to test how well the figures repeat)."""
+    d = TABLES / str(season)
+    games = pl.read_parquet(d / "games.parquet").filter(pl.col("game_type") == REGULAR)
+    ids = {g["game_id"]: (g["home_id"], g["away_id"]) for g in games.iter_rows(named=True) if only is None or g["game_id"] in only}
+    pos = {(r["game_id"], r["player_id"]): r["pos"] for r in pl.read_parquet(d / "players.parquet").iter_rows(named=True)}
+    sets = {tid: {u["label"]: {int(x) for x in u["unit"].split("-")} for u in e["units"]} for tid, e in usual_units.items()}
+    fo = (pl.read_parquet(d / "events.parquet", columns=["game_id", "sec", "type", "zone", "is_home"])
+          .filter((pl.col("type") == "faceoff") & (pl.col("zone") != "N")).unique(["game_id", "sec"], keep="first"))
+    home_oz = {(g, s): (z == "O") == h for g, s, z, h in fo.select("game_id", "sec", "zone", "is_home").iter_rows()}
+
+    def groups(tid: int, gid: int, skaters) -> tuple[str | None, str | None]:
+        fwd = {p for p in skaters if pos.get((gid, p)) in ("C", "L", "R")}
+        dmen = {p for p in skaters if pos.get((gid, p)) == "D"}
+        f = label_of(sets.get(tid, {}), fwd, "L") if len(fwd) == 3 else None
+        pair = next((lab for lab, m in sets.get(tid, {}).items() if lab[0] == "P" and m == dmen), None) if len(dmen) == 2 else None
+        return f, pair
+
+    sec = defaultdict(float)  # (team, label, venue) -> seconds
+    vs_top = defaultdict(float)  # (team, label, venue) -> seconds against the other club's L1 or L2
+    starts = defaultdict(lambda: [0, 0])  # (team, label, venue) -> [attacking-zone, defensive-zone] shift starts
+    prev = {}
+    st = pl.read_parquet(d / "stints.parquet").sort("game_id", "start")
+    for s in st.iter_rows(named=True):
+        gid = s["game_id"]
+        before = prev.get(gid)
+        prev[gid] = s
+        if gid not in ids or not (s["n_home"] == 5 and s["n_away"] == 5 and s["home_goalie"] and s["away_goalie"]):
+            continue
+        side = {}
+        for home, skaters in ((True, s["home_skaters"]), (False, s["away_skaters"])):
+            side[home] = (ids[gid][0 if home else 1], groups(ids[gid][0 if home else 1], gid, skaters), skaters)
+        oz_home = home_oz.get((gid, s["start"]))
+        joined = before is not None and before["end"] == s["start"]
+        for home in (True, False):
+            tid, own, skaters = side[home]
+            opp_f = side[not home][1][0]
+            venue = "home" if home else "road"
+            for lab in own:
+                if lab is None:
+                    continue
+                for v in ("all", venue):
+                    if opp_f is not None:
+                        sec[(tid, lab, v)] += s["duration"]
+                        if opp_f in ("L1", "L2"):
+                            vs_top[(tid, lab, v)] += s["duration"]
+            if oz_home is None:
+                continue
+            was = set((before["home_skaters" if home else "away_skaters"] or []) if joined else [])
+            came = [p for p in skaters if p not in was]
+            f, pair = groups(tid, gid, came) if len(came) >= 2 else (None, None)
+            if f is None and len(came) >= 2:  # two of the line's forwards coming on together also counts
+                fwd = {p for p in came if pos.get((gid, p)) in ("C", "L", "R")}
+                f = label_of(sets.get(tid, {}), fwd, "L") if len(fwd) >= 2 else None
+            oz = oz_home if home else not oz_home
+            for lab in (f, pair):
+                if lab:
+                    for v in ("all", venue):
+                        starts[(tid, lab, v)][0 if oz else 1] += 1
+    out = {}
+    for tid, e in usual_units.items():
+        rot = {}
+        for kind in ("L", "P"):
+            for v in ("all", "home", "road"):
+                tot = sum(sec[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind)
+                rot[(kind, v)] = sum(vs_top[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind) / tot if tot else None
+                o = sum(starts[(tid, u["label"], v)][0] for u in e["units"] if u["label"][0] == kind)
+                z = sum(starts[(tid, u["label"], v)][1] for u in e["units"] if u["label"][0] == kind)
+                rot[(kind, "oz", v)] = o / (o + z) if o + z else None
+        out[tid] = {}
+        for u in e["units"]:
+            lab, kind = u["label"], u["label"][0]
+            row = {"oz": starts[(tid, lab, "all")][0], "dz": starts[(tid, lab, "all")][1], "team_oz": rot[(kind, "oz", "all")]}
+            for v in ("all", "home", "road"):
+                s_ = sec[(tid, lab, v)]
+                row[v] = {"sec": s_, "top": vs_top[(tid, lab, v)] / s_ if s_ else None, "rotation": rot[(kind, v)],
+                          "oz": starts[(tid, lab, v)][0], "dz": starts[(tid, lab, v)][1], "team_oz": rot[(kind, "oz", v)]}
+            out[tid][lab] = row
+    return out
+
+
+ROLE_MIN_SEC = 1800  # half an hour at 5-on-5 at home before a group's matchups say anything about its role
+ROLE_MIN_STARTS = 40  # shifts begun at an end-zone faceoff before its zone lean does (split-half r 0.92 for lines at ~40)
+ROLE_TOP = 6  # points more time against the other club's top two lines than rotation gives, at home
+ROLE_ZONE = 12  # points more (or fewer) attacking-zone starts than the club's other lines or pairs
+ROLE_EASY = -10  # points less time against top lines: facing depth
+ROLE_OWN_END = 8  # a top group facing top lines is a shutdown group once its zone starts lean this far to its own end
+
+
+def role(label: str, top: float | None, zone: float | None) -> str | None:
+    """One role tag for a line or pair from how it is used (KJ, 2027-01-02): `top` and `zone` in points against the
+    club's own rotation (home games) and zone mix (all games), None when the sample is too small. Tested on 2026-27 to
+    Jan 1: both halves of the season agree (r 0.67 lines / 0.70 pairs for home matchups, 0.92 / 0.79 for zone starts)."""
+    if top is not None and top >= ROLE_TOP:
+        # Top lines and pairs face the other club's best as a matter of course: they are a shutdown group only when
+        # the coach also keeps sending them out in their own end. Depth groups matched up like that are shutdown
+        # groups unless they mostly start in the attacking end.
+        if label in ("L1", "L2", "P1", "P2"):
+            return "shutdown" if zone is not None and zone <= -ROLE_OWN_END else "best"
+        return "best" if zone is not None and zone > ROLE_OWN_END else "shutdown"
+    if zone is not None and zone <= -ROLE_ZONE:
+        return "defensive"
+    if zone is not None and zone >= ROLE_ZONE:
+        return "sheltered" if top is not None and top <= ROLE_EASY else "offensive"
+    if top is not None and top <= ROLE_EASY and zone is not None and zone >= ROLE_ZONE / 2:
+        return "sheltered"
+    return None
+
+
+def roles(season: int, usual_units: dict[int, dict]) -> dict[int, dict[str, dict]]:
+    """Per team and listed line or pair: its role tag and the figures behind it (see `usage`, `role`)."""
+    use = usage(season, usual_units)
+    out = {}
+    for tid, groups in use.items():
+        out[tid] = {}
+        for lab, r in groups.items():
+            a, h, n = r["all"], r["home"], r["oz"] + r["dz"]
+            # Matchups from home games only, where the coach has the last change (KJ, 2027-01-02): home-only shares
+            # repeat from one half of the season to the other as well as all games do (r 0.67 lines / 0.70 pairs),
+            # road shares hardly at all (0.16 / 0.41). Zone starts repeat either way, so they count every game.
+            top = 100 * (h["top"] - h["rotation"]) if h["top"] is not None and h["rotation"] is not None and h["sec"] >= ROLE_MIN_SEC else None
+            oz = r["oz"] / n if n else None
+            zone = 100 * (oz - r["team_oz"]) if n >= ROLE_MIN_STARTS and r["team_oz"] is not None else None
+            rd = r["road"]
+            out[tid][lab] = {"role": role(lab, top, zone), "top": top, "zone": zone, "sec": h["sec"], "vs_top": h["top"], "rotation": h["rotation"],
+                             "road_top": rd["top"] if rd["sec"] >= ROLE_MIN_SEC else None, "road_rotation": rd["rotation"],
+                             "oz": r["oz"], "dz": r["dz"], "team_oz": r["team_oz"]}
+    return out
+
+
+CORE_RATIO = 0.6  # a trio together for under 60% of its closest pair's time: the pair is the line's core
+CORE_MIN_SEC = 1800  # half an hour together over the window
+CORE_GAP = 1.5  # and clearly ahead of the line's next-closest pair
+
+
+def cores(season: int, usual_units: dict[int, dict]) -> dict[int, dict[str, dict]]:
+    """For forward lines whose third spot keeps changing (KJ, 2027-01-02): the two forwards at its heart. Over the same
+    recent window as the lines, each pair's 5-on-5 time together with any third forward; when the listed trio has been
+    together for under `CORE_RATIO` of its closest pair's time, that pair is its core, provided it is clearly ahead of
+    the line's other pairs. Also lists who has filled the third spot beside them (3:00 or more)."""
+    gu = pl.read_parquet(TABLES / str(season) / "game_units.parquet").filter(pl.col("kind") == "F")
+    out = {}
+    for (tid,), t in gu.group_by("team_id"):
+        e = usual_units.get(tid)
+        if not e:
+            continue
+        window = t.select("game_id", "date").unique().sort("date", "game_id").tail(WINDOW_GAMES)["game_id"].to_list()
+        rows = t.filter(pl.col("game_id").is_in(window)).group_by("unit").agg(pl.col("sec").sum())
+        trio = dict(zip(rows["unit"].to_list(), rows["sec"].to_list()))
+        duo = defaultdict(float)
+        thirds = defaultdict(lambda: defaultdict(float))
+        for unit, sec in trio.items():
+            ps = [int(p) for p in unit.split("-")]
+            for i in range(3):
+                pair = frozenset(ps[:i] + ps[i + 1:])
+                duo[pair] += sec
+                thirds[pair][ps[i]] += sec
+        out[tid] = {}
+        for u in e["units"]:
+            if u["label"][0] != "L":
+                continue
+            ps = [int(p) for p in u["unit"].split("-")]
+            pairs = sorted(((duo[frozenset(ps[:i] + ps[i + 1:])], frozenset(ps[:i] + ps[i + 1:])) for i in range(3)), key=lambda x: -x[0])
+            (best, pair), (second, _) = pairs[0], pairs[1]
+            here = trio.get(u["unit"], 0.0)
+            if best < CORE_MIN_SEC or here >= CORE_RATIO * best or best < CORE_GAP * second:
+                continue
+            others = sorted(((s, p) for p, s in thirds[pair].items() if s >= 180), key=lambda x: -x[0])
+            out[tid][u["label"]] = {"pair": sorted(pair), "sec": best, "trio_sec": here, "thirds": [{"id": p, "sec": s} for s, p in others]}
+    return out
