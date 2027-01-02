@@ -175,6 +175,27 @@ def matchups(part: dict, groups: list[dict]) -> dict | None:
     return {"thru": part["thru"], "thru_sec": part["thru_sec"], "teams": teams}
 
 
+def guard(part: dict, ref: dict, short: dict, abbr: tuple) -> dict | None:
+    """Who guarded whom so far (KJ, 2027-01-02): how the home team has spent its defense with the last change, through
+    the last finished period, the post-game card's shape (metrics/guarding.py) with names, habit and takeaway."""
+    from pipeline.metrics import guarding as G
+    gr = ref.get("guard") or {}
+    if not gr.get("pts"):
+        return None
+    pts = {int(p): v for p, v in gr["pts"].items()}
+    off = {int(p): v for p, v in (gr.get("off") or {}).items()}
+    stints = [{**s, "duration": s["end"] - s["start"]} for s in part["stints"]]
+    c = G.card(stints, pts, off, part["pos"])
+    if not c:
+        return None
+    teams = ref.get("teams") or {}
+    nick = lambda a: f"the {(teams.get(a) or {}).get('nick')}" if (teams.get(a) or {}).get("nick") else a
+    habit = (gr.get("habit") or {}).get(abbr[1])
+    ids = {t["id"] for t in c["threats"]} | {x["id"] for t in c["threats"] for x in t["guards"]}
+    return {**c, "thru": part["thru"], "names": {str(p): short.get(p, str(p)) for p in ids}, "habit": habit,
+            "takeaway": G.takeaway(c, short, nick(abbr[1]), nick(abbr[0]), tuple(habit) if habit else None)}
+
+
 def _rows(part: dict, groups: list[dict], short: dict) -> tuple[list[dict], list[dict]]:
     """The flow file's `players` and `goalies` from tonight's shifts, grouped by tonight's labelled lines and pairs."""
     group, slot = {}, {}
@@ -238,6 +259,9 @@ def standout(pbp: dict, events: list[dict], xg: dict, reached: int, ref: dict, s
         mu = matchups(part, (notes.get("lines") or {}).get("teams") or [])
         if mu:
             notes["matchups"] = mu
+        gd = guard(part, ref, short, tuple(t.get("abbrev") for t in (away, home)))
+        if gd:
+            notes["guard"] = gd
         notes["toi"] = {str(k): v for k, v in part["toi"].items()}
         notes["thru"] = part["thru"]
     teamw = tuple({"abbr": t.get("abbrev"), **{k: (ref.get("teams", {}).get(t.get("abbrev")) or {}).get(k) for k in ("nick", "place")}} for t in (away, home))

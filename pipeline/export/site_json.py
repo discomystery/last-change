@@ -63,6 +63,8 @@ def run(season: int) -> dict:
     matchups.run(season)  # post-game "who played against whom": line-against-line time (reads the recaps' exits)
     from pipeline.export import line_compare
     line_compare.run(season)  # post-game "Line by line": each line and pair's 5-on-5 time, shots, chances, goals, points
+    from pipeline.export import guarding
+    guarding.run(season)  # post-game "Who guarded whom": how the home team spent its defense with the last change
     from pipeline.export import faceoff_game
     faceoff_game.run(season)  # post-game "Faceoffs": each taker's draws won against what an average player would win
     from pipeline.export import standout

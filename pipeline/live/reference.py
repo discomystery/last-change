@@ -14,6 +14,8 @@ the live site's workflow downloads beside the live chance model, so the live loo
 - `faceoffs`: the faceoff model's context weights, home ice and average taker (metrics/faceoffs.py), and stick hands.
 - `lines`: each club's usual lines and pairs (units.usual, numbered as team and preview pages number them), every trio
   and pair it has used this season (games together, 5-on-5 time, offensive- and defensive-zone faceoffs on the ice).
+- `guard`: each skater's defensive points a minute and offensive threat (metrics/guarding.py) and each club's home
+  habit, for the live "Who guarded whom" card.
 """
 import json
 from collections import defaultdict
@@ -222,6 +224,16 @@ def write_lineups(season: int = CURRENT_SEASON, ref: dict | None = None) -> dict
     return {"clubs": n}
 
 
+def guard(season: int) -> dict:
+    """Who guarded whom on the live page (KJ, 2027-01-02): each skater's defensive points a minute and offensive threat
+    as of today (metrics/guarding.py), and each club's home habit (average attention paid to the visitors' top threat)."""
+    from pipeline.export import guarding as EG
+    from pipeline.metrics import guarding as G
+    pts, off = G.currency(season, None)
+    return {"pts": {str(p): round(v, 2) for p, v in pts.items()}, "off": {str(p): round(v, 3) for p, v in off.items() if abs(v) >= 0.001},
+            "habit": EG.club_habits(season)}
+
+
 def build(season: int = CURRENT_SEASON) -> dict:
     fo, skill = faceoffs(season)
     g = _games(season)
@@ -229,7 +241,7 @@ def build(season: int = CURRENT_SEASON) -> dict:
     # (export/standout.py), so it never uses numbers that already know the game.
     thru = g["date"].max() if g.height else None
     return {"season": season, "thru": thru, "minutes": minutes([season - 1, season]), "score": score_effects(season), "teams": teams(season),
-            "players": players(season, skill), "faceoffs": fo, "lines": lines(season)}
+            "players": players(season, skill), "faceoffs": fo, "lines": lines(season), "guard": guard(season)}
 
 
 def save(season: int = CURRENT_SEASON) -> dict:

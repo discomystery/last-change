@@ -1,0 +1,31 @@
+---
+// Post-game "Who guarded whom" (KJ, 2027-01-02): how the home team spent its defense with the last change. A card in
+// Game flow after Line by line, read from guard/{id}.json (pipeline/export/guarding.py) at build time and drawn by
+// lib/guardCard.ts, which the live page's LiveGuard.astro shares. Home team only: the home coach picks the matchups.
+// The styles are global (gdc- prefix) because the live page draws the same markup with innerHTML.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Gloss from './Gloss.astro';
+import '../styles/guard.css';
+import { guardHtml, type GuardData } from '../lib/guardCard';
+import { playerHref } from '../lib/playerLinks';
+
+interface Props { id: number; home: string; nick: Record<string, string>; side: (a: string) => 'away' | 'home' }
+const { id, home, nick, side } = Astro.props;
+const path = resolve(process.cwd(), 'public/data/guard', `${id}.json`);
+const g: (GuardData & { away: string; home: string }) | null = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+const poss = (n: string) => (n.endsWith('s') ? `${n}’` : `${n}’s`);
+const html = g && g.threats.length ? guardHtml(g, nick[g.home] ?? g.home, nick[g.away] ?? g.away, playerHref) : '';
+---
+{html && g && (
+  <div class={`card gdc t-${side(home)}`} id="gdc">
+    <h3 class="h">Who guarded whom</h3>
+    <p class="gdc-sub">How the {nick[g.home] ?? g.home} spent their defense with the last change, against the {poss(nick[g.away] ?? g.away)} best-rated skaters.</p>
+    <Fragment set:html={html} />
+    <Gloss label="How the defense is counted">
+      <p class="note">Every skater spends defensive points for each minute he is on the ice at 5-on-5: about 1 for an average regular, close to 0 for a fill-in and about 3 for the best. Half of it comes from how well his teams have kept chances down with him on the ice, half from how much his coach trusts him on the penalty kill, both from games before this one.</p>
+      <p class="note">Each number is what the {nick[g.home] ?? g.home} spent a minute while that player was on, against what they spent a minute over the whole game: 100 is plain rotation, 110 means 10% more defense went out against him. “Out against him most” names the forward and the defenseman who were on the ice against him most beyond what their own ice time would give: the share of his 5-on-5 time they were out for, then in brackets their share of the game. Only the home team’s choices are shown, because the home coach has the last change. One game is a small sample; top players meet top defenders often even without matching, so the dotted mark, the club’s usual at home, is the better comparison.</p>
+    </Gloss>
+  </div>
+)}
+

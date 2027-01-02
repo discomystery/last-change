@@ -205,6 +205,8 @@ def quick(season: int = CURRENT_SEASON) -> dict:
     out["matchups"] = matchups.run(season)  # post-game line-against-line time, after the recaps (it reads their exits)
     from pipeline.export import line_compare
     out["line_compare"] = line_compare.run(season)  # post-game "Line by line"
+    from pipeline.export import guarding
+    out["guarding"] = guarding.run(season)  # post-game "Who guarded whom"
     from pipeline.export import faceoff_game
     out["faceoffs"] = faceoff_game.run(season)  # post-game "Faceoffs"
     from pipeline.export import standout
