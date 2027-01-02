@@ -1,0 +1,304 @@
+{
+ "generated_at": "2027-01-02T17:36:14+00:00",
+ "season": 2026,
+ "checks": {
+  "text": {
+   "level": "ok",
+   "pages": 1363,
+   "problems": [],
+   "count": 0,
+   "frozen": 0,
+   "style": {
+    "previews": {
+     "stories": 709,
+     "median_words": 19,
+     "name_openers": 0.61,
+     "same phrase twice in one story": 5219,
+     "same sentence": 964,
+     "two sentences in a row open the same way": 238
+    },
+    "recaps": {
+     "stories": 654,
+     "median_words": 16,
+     "name_openers": 0.7,
+     "same phrase twice in one story": 642,
+     "same sentence": 415,
+     "two sentences in a row open the same way": 94
+    }
+   }
+  },
+  "hindsight": {
+   "level": "problem",
+   "problems": [
+    {
+     "what": "12 players named in 142 Out items in the last 14 days dressed for the game after all: the absence notes may be going stale"
+    }
+   ],
+   "starters": {
+    "nhl": {
+     "right": 153,
+     "picks": 169
+    },
+    "model": {
+     "right": 3,
+     "picks": 4
+    }
+   },
+   "starters_season": {
+    "nhl": {
+     "right": 997,
+     "picks": 1075
+    },
+    "model": {
+     "right": 125,
+     "picks": 167
+    }
+   },
+   "out_items": 142,
+   "said_out_but_played": [
+    {
+     "game": 2026020568,
+     "date": "2026-12-19",
+     "player": 8473419,
+     "name": "brad marchand",
+     "text": "The Panthers are newly without Brad Marchand."
+    },
+    {
+     "game": 2026020575,
+     "date": "2026-12-19",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Elias Pettersson (#40), and have been without Filip Chytil, Nikita Tolopilo, Jake DeBrusk and Zeev Buium for several games."
+    },
+    {
+     "game": 2026020580,
+     "date": "2026-12-20",
+     "player": 8483425,
+     "name": "lian bichsel",
+     "text": "The Stars are newly without Tyler Seguin and Mikko Rantanen, and have been without Lian Bichsel since Nov 12."
+    },
+    {
+     "game": 2026020582,
+     "date": "2026-12-20",
+     "player": 8481604,
+     "name": "pavel dorofeyev",
+     "text": "The Rangers have been without Pavel Dorofeyev and Gabe Perreault for several games."
+    },
+    {
+     "game": 2026020582,
+     "date": "2026-12-20",
+     "player": 8484210,
+     "name": "gabe perreault",
+     "text": "The Rangers have been without Pavel Dorofeyev and Gabe Perreault for several games."
+    },
+    {
+     "game": 2026020583,
+     "date": "2026-12-20",
+     "player": 8478366,
+     "name": "frank vatrano",
+     "text": "The Ducks have been without Troy Terry, Frank Vatrano and Laurent Brossoit for several games."
+    },
+    {
+     "game": 2026020588,
+     "date": "2026-12-21",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Elias Pettersson (#40), and have been without Filip Chytil, Nikita Tolopilo, Jake DeBrusk and Zeev Buium for several games."
+    },
+    {
+     "game": 2026020609,
+     "date": "2026-12-26",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Elias Pettersson (#40), and have been without Filip Chytil, Nikita Tolopilo, Jake DeBrusk and Zeev Buium for several games."
+    },
+    {
+     "game": 2026020624,
+     "date": "2026-12-28",
+     "player": 8476480,
+     "name": "vladislav namestnikov",
+     "text": "The Jets are newly without Gabriel Vilardi, Vladislav Namestnikov and Nico Daws."
+    },
+    {
+     "game": 2026020625,
+     "date": "2026-12-28",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks are newly without Elias Pettersson (#40), and have been without Filip Chytil, Nikita Tolopilo, Jake DeBrusk and Zeev Buium for several games."
+    },
+    {
+     "game": 2026020637,
+     "date": "2026-12-30",
+     "player": 8479385,
+     "name": "jordan kyrou",
+     "text": "The Capitals are newly without Jordan Kyrou."
+    },
+    {
+     "game": 2026020640,
+     "date": "2026-12-30",
+     "player": 8483678,
+     "name": "elias pettersson",
+     "text": "The Canucks have been without Filip Chytil, Elias Pettersson (#40), Nikita Tolopilo, Jake DeBrusk and Zeev Buium for several games."
+    }
+   ],
+   "starter_misses": [
+    {
+     "game": 2026020567,
+     "date": "2026-12-19",
+     "team": "NJD",
+     "source": "nhl",
+     "projected": 8476945,
+     "started": 8474596
+    },
+    {
+     "game": 2026020568,
+     "date": "2026-12-19",
+     "team": "CGY",
+     "source": "nhl",
+     "projected": 8481692,
+     "started": 8482445
+    },
+    {
+     "game": 2026020576,
+     "date": "2026-12-20",
+     "team": "PHI",
+     "source": "nhl",
+     "projected": 8479361,
+     "started": 8482783
+    },
+    {
+     "game": 2026020578,
+     "date": "2026-12-20",
+     "team": "TBL",
+     "source": "nhl",
+     "projected": 8483710,
+     "started": 8481544
+    },
+    {
+     "game": 2026020578,
+     "date": "2026-12-20",
+     "team": "DET",
+     "source": "nhl",
+     "projected": 8480193,
+     "started": 8485545
+    },
+    {
+     "game": 2026020583,
+     "date": "2026-12-20",
+     "team": "ANA",
+     "source": "nhl",
+     "projected": 8478024,
+     "started": 8480843
+    },
+    {
+     "game": 2026020586,
+     "date": "2026-12-21",
+     "team": "STL",
+     "source": "model",
+     "projected": 8480981,
+     "started": 8476412
+    },
+    {
+     "game": 2026020595,
+     "date": "2026-12-22",
+     "team": "TOR",
+     "source": "nhl",
+     "projected": 8476932,
+     "started": 8475683
+    },
+    {
+     "game": 2026020614,
+     "date": "2026-12-27",
+     "team": "NYR",
+     "source": "nhl",
+     "projected": 8482193,
+     "started": 8476914
+    },
+    {
+     "game": 2026020618,
+     "date": "2026-12-27",
+     "team": "COL",
+     "source": "nhl",
+     "projected": 8484996,
+     "started": 8475809
+    },
+    {
+     "game": 2026020619,
+     "date": "2026-12-28",
+     "team": "VGK",
+     "source": "nhl",
+     "projected": 8478499,
+     "started": 8479394
+    },
+    {
+     "game": 2026020621,
+     "date": "2026-12-28",
+     "team": "NSH",
+     "source": "nhl",
+     "projected": 8477424,
+     "started": 8481020
+    },
+    {
+     "game": 2026020642,
+     "date": "2026-12-31",
+     "team": "OTT",
+     "source": "nhl",
+     "projected": 8481035,
+     "started": 8476999
+    },
+    {
+     "game": 2026020643,
+     "date": "2026-12-31",
+     "team": "CAR",
+     "source": "nhl",
+     "projected": 8483548,
+     "started": 8481611
+    },
+    {
+     "game": 2026020646,
+     "date": "2026-12-31",
+     "team": "STL",
+     "source": "nhl",
+     "projected": 8480981,
+     "started": 8476412
+    },
+    {
+     "game": 2026020650,
+     "date": "2027-01-01",
+     "team": "FLA",
+     "source": "nhl",
+     "projected": 8474593,
+     "started": 8481033
+    },
+    {
+     "game": 2026020650,
+     "date": "2027-01-01",
+     "team": "NSH",
+     "source": "nhl",
+     "projected": 8477424,
+     "started": 8481020
+    }
+   ]
+  },
+  "official": {
+   "level": "ok",
+   "compared": {
+    "teams": 32,
+    "skaters": 839
+   },
+   "count": 0,
+   "problems": [],
+   "refetch": []
+  },
+  "outside": {
+   "level": "ok",
+   "compared": {
+    "games": 18,
+    "teams": 32
+   },
+   "problems": [],
+   "watch": []
+  }
+ },
+ "problems": 1
+}
