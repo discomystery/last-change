@@ -1064,6 +1064,7 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
 
     sec = defaultdict(float)  # (team, label, venue) -> seconds
     vs_top = defaultdict(float)  # (team, label, venue) -> seconds against the other club's L1 or L2
+    vs_one = defaultdict(float)  # (team, label, venue) -> seconds against the other club's L1 (its stars' line)
     starts = defaultdict(lambda: [0, 0])  # (team, label, venue) -> [attacking-zone, defensive-zone] shift starts
     prev = {}
     st = pl.read_parquet(d / "stints.parquet").sort("game_id", "start")
@@ -1090,6 +1091,8 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
                         sec[(tid, lab, v)] += s["duration"]
                         if opp_f in ("L1", "L2"):
                             vs_top[(tid, lab, v)] += s["duration"]
+                        if opp_f == "L1":
+                            vs_one[(tid, lab, v)] += s["duration"]
             if oz_home is None:
                 continue
             was = set((before["home_skaters" if home else "away_skaters"] or []) if joined else [])
@@ -1110,6 +1113,7 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
             for v in ("all", "home", "road"):
                 tot = sum(sec[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind)
                 rot[(kind, v)] = sum(vs_top[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind) / tot if tot else None
+                rot[(kind, "one", v)] = sum(vs_one[(tid, u["label"], v)] for u in e["units"] if u["label"][0] == kind) / tot if tot else None
                 o = sum(starts[(tid, u["label"], v)][0] for u in e["units"] if u["label"][0] == kind)
                 z = sum(starts[(tid, u["label"], v)][1] for u in e["units"] if u["label"][0] == kind)
                 rot[(kind, "oz", v)] = o / (o + z) if o + z else None
@@ -1120,6 +1124,7 @@ def usage(season: int, usual_units: dict[int, dict], only: set[int] | None = Non
             for v in ("all", "home", "road"):
                 s_ = sec[(tid, lab, v)]
                 row[v] = {"sec": s_, "top": vs_top[(tid, lab, v)] / s_ if s_ else None, "rotation": rot[(kind, v)],
+                          "one": vs_one[(tid, lab, v)] / s_ if s_ else None, "one_rotation": rot[(kind, "one", v)],
                           "oz": starts[(tid, lab, v)][0], "dz": starts[(tid, lab, v)][1], "team_oz": rot[(kind, "oz", v)]}
             out[tid][lab] = row
     return out
@@ -1130,6 +1135,7 @@ ROLE_MIN_STARTS = 40  # shifts begun at an end-zone faceoff before its zone lean
 ROLE_TOP = 6  # points more time against the other club's top two lines than rotation gives, at home
 ROLE_ZONE = 12  # points more (or fewer) attacking-zone starts than the club's other lines or pairs
 ROLE_EASY = -10  # points less time against top lines: facing depth
+STARS_LEAN = 8  # points more time against the other club's top line than rotation gives, at home
 ROLE_OWN_END = 8  # a top group facing top lines is a shutdown group once its zone starts lean this far to its own end
 
 
@@ -1170,7 +1176,16 @@ def roles(season: int, usual_units: dict[int, dict]) -> dict[int, dict[str, dict
             rd = r["road"]
             out[tid][lab] = {"role": role(lab, top, zone), "top": top, "zone": zone, "sec": h["sec"], "vs_top": h["top"], "rotation": h["rotation"],
                              "road_top": rd["top"] if rd["sec"] >= ROLE_MIN_SEC else None, "road_rotation": rd["rotation"],
-                             "oz": r["oz"], "dz": r["dz"], "team_oz": r["team_oz"]}
+                             "oz": r["oz"], "dz": r["dz"], "team_oz": r["team_oz"],
+                             "vs_one": h["one"], "one_rotation": h["one_rotation"], "stars": False}
+        # On the stars (KJ, 2027-01-02: "whatever lines are tasked with the stars"): the forward line and the pair that
+        # see the most of the other club's top line at home, against rotation, when that lean is 8+ points (half-season
+        # r 0.70 lines / 0.71 pairs for the lean).
+        for kind in ("L", "P"):
+            lean = [(100 * (r["vs_one"] - r["one_rotation"]), lab) for lab, r in out[tid].items() if lab[0] == kind
+                    and r["vs_one"] is not None and r["one_rotation"] is not None and r["sec"] >= ROLE_MIN_SEC]
+            if lean and max(lean)[0] >= STARS_LEAN:
+                out[tid][max(lean)[1]]["stars"] = True
     return out
 
 

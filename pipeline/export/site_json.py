@@ -288,13 +288,14 @@ def export_lines(season: int) -> int:
 
     def role_out(r: dict | None) -> dict | None:
         """A line's or pair's role tag and the season figures behind it, as whole percentages."""
-        if not r:
+        if not r or not (r["role"] or r["stars"]):
             return None
         pc = lambda x: None if x is None else round(100 * x)
         n = r["oz"] + r["dz"]
         return {"tag": r["role"], "vs_top": pc(r["vs_top"]) if r["top"] is not None else None, "rotation": pc(r["rotation"]),
                 "road_top": pc(r["road_top"]), "road_rotation": pc(r["road_rotation"]), "seconds": round(r["sec"]),
-                "oz": pc(r["oz"] / n) if r["zone"] is not None else None, "team_oz": pc(r["team_oz"]), "starts": n}
+                "oz": pc(r["oz"] / n) if r["zone"] is not None else None, "team_oz": pc(r["team_oz"]), "starts": n,
+                "stars": r["stars"], "vs_one": pc(r["vs_one"]) if r["stars"] else None, "one_rotation": pc(r["one_rotation"]) if r["stars"] else None}
 
     def core_out(c: dict | None) -> dict | None:
         """The two forwards at the heart of a line whose third spot keeps changing."""
